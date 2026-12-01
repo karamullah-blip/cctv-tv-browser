@@ -1,0 +1,30 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}
+video{position:fixed;left:0;top:0;width:100vw;height:100vh;object-fit:contain;background:#000}
+#m{position:fixed;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;color:#b0bec5;font:13px system-ui,sans-serif;padding:0 8px}</style>
+</head><body><video id="v" muted playsinline autoplay></video><div id="m">Memuat…</div>
+<script src="https://appassets.androidplatform.net/hls.min.js"></script>
+<script>
+var SRC=__SRC__;
+var v=document.getElementById('v'),m=document.getElementById('m'),h=null,retry=0,timer=null;
+function msg(t){m.textContent=t;m.style.display=t?'block':'none'}
+function play(){try{var p=v.play();if(p&&p.catch)p.catch(function(){})}catch(e){}}
+v.addEventListener('playing',function(){msg('');retry=0});
+function start(){
+  clearTimeout(timer);
+  if(h){try{h.destroy()}catch(e){}h=null}
+  if(window.Hls&&Hls.isSupported()){
+    h=new Hls({liveSyncDurationCount:2,maxBufferLength:10,capLevelToPlayerSize:true});
+    h.loadSource(SRC);h.attachMedia(v);
+    h.on(Hls.Events.MANIFEST_PARSED,play);
+    h.on(Hls.Events.ERROR,function(_,d){if(!d.fatal)return;
+      if(d.type===Hls.ErrorTypes.MEDIA_ERROR&&retry<2){retry++;h.recoverMediaError();return}
+      again()});
+  }else{v.src=SRC;v.onerror=again;play()}
+}
+function again(){retry++;msg('Stream terputus, menyambung ulang…');clearTimeout(timer);timer=setTimeout(start,Math.min(30000,3000*retry))}
+// video macet lebih dari ±20 detik: sambung ulang
+var lt=-1,st=0;
+setInterval(function(){if(v.readyState<2||v.currentTime===lt)st++;else st=0;lt=v.currentTime;if(st>=8){st=0;again()}},2500);
+start();
+</script></body></html>

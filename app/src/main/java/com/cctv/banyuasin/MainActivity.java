@@ -30,6 +30,7 @@ import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -59,13 +60,10 @@ public class MainActivity extends Activity {
 
     static final String BASE = "https://cctv.banyuasinkab.go.id";
 
-    /** [nomor kamera, nama lokasi], urutan sama dengan situs CCTV Palembang & Banyuasin. */
-    static final int[] CAM_ID = {1, 2, 6, 11, 3, 10, 9, 5, 12, 4, 13, 7, 8, 14};
-    static final String[] CAM_NAME = {"KM 13 #1", "KM 13 #2", "Simpang Y KM 15 #1", "Simpang Y KM 15 #2",
-            "Air Batu #1", "Air Batu #2", "Sembawa", "Pasar Pangkalan Balai #1", "Pasar Pangkalan Balai #2",
-            "Betung #1", "Betung #2", "Sungai Pinang", "Gasing", "Talang Kramat"};
 
-    static final int[] GRID_OPTS = {1, 2, 4, 6, 9};
+    static final int[] GRID_OPTS = {1, 2, 4, 6, 8, 9};
+    static final int[] TOUR_OPTS = {0, 10, 20, 30, 60};
+    static final String[] REGIONS = {"all", "B", "P"};
     static final double VIDEO_ASPECT = 1.22;
 
     /** true bila halaman yang terbuka adalah halaman cek Cloudflare. */
@@ -98,7 +96,16 @@ public class MainActivity extends Activity {
 
     int perScreen = 4;
     int group = 0;
-    boolean[] enabled = new boolean[CAM_ID.length];
+    List<CamList.Cam> all = new ArrayList<>();
+    final java.util.Set<String> disabled = new java.util.HashSet<>();
+    String region = "all";
+    int tourSec = 0;
+    boolean probing;
+    int listGen;
+    String playerHtml = "";
+    Button regionBtn, tourBtn;
+    TextView emptyText, tourLabel;
+    View tourProg;
 
     FrameLayout root;
     LinearLayout bar;
@@ -137,10 +144,14 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences("cctv", MODE_PRIVATE);
         perScreen = prefs.getInt("perScreen", 4);
         if (indexOf(GRID_OPTS, perScreen) < 0) perScreen = 4;
-        String en = prefs.getString("enabled", null);
-        for (int i = 0; i < CAM_ID.length; i++) {
-            enabled[i] = en == null || en.contains("," + CAM_ID[i] + ",");
-        }
+        for (String id : prefs.getString("disabled", "").split(",")) if (!id.isEmpty()) disabled.add(id);
+        region = prefs.getString("region", "all");
+        if (indexOf(REGIONS, region) < 0) region = "all";
+        tourSec = prefs.getInt("tourSec", 0);
+        playerHtml = readAsset("player.html");
+        // daftar kamera: salinan terakhir dari web, atau salinan bawaan aplikasi
+        all = CamList.parse(prefs.getString("webSrc", null));
+        if (all.isEmpty()) all = CamList.parse(readAsset("web_index.html"));
 
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
@@ -157,12 +168,14 @@ public class MainActivity extends Activity {
         buildUi();
         setContentView(root);
 
-        if (hasClearance()) {
-            showGroup(true);
-        } else {
+        if (needsBya() && !hasClearance()) {
             showGate("Menyiapkan koneksi ke CCTV Banyuasin…");
+        } else {
+            showGroup(true);
         }
+        refreshCams();
         h.postDelayed(watchdog, 3000);
+        if (tourSec > 0) startTour();
     }
 
     @Override
@@ -249,8 +262,12 @@ public class MainActivity extends Activity {
         groupLabel.setPadding(dp(8), 0, dp(8), 0);
         bar.addView(groupLabel);
         bar.addView(btn("▶", v -> changeGroup(1)));
+        regionBtn = btn("", v -> cycleRegion());
+        bar.addView(regionBtn);
         gridBtn = btn("", v -> cycleGrid());
         bar.addView(gridBtn);
+        tourBtn = btn("", v -> cycleTour());
+        bar.addView(tourBtn);
         bar.addView(btn("Pilih kamera", v -> chooseCams()));
         bar.addView(btn("⟳ Muat ulang", v -> reloadAll()));
         infoBtn = btn("", v -> setInfo(!infoOn));
@@ -265,8 +282,32 @@ public class MainActivity extends Activity {
         bar.addView(btn("Verifikasi", v -> showGate("Verifikasi ulang Cloudflare…")));
         bar.addView(btn("⛶ Layar penuh", v -> setBarVisible(false)));
 
+        FrameLayout gridWrap = new FrameLayout(this);
         grid = new GridLayer(this);
-        col.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1f));
+        gridWrap.addView(grid, new FrameLayout.LayoutParams(-1, -1));
+        emptyText = new TextView(this);
+        emptyText.setTextColor(0xFFB0BEC5);
+        emptyText.setTextSize(15);
+        emptyText.setGravity(Gravity.CENTER);
+        emptyText.setPadding(dp(20), 0, dp(20), 0);
+        emptyText.setVisibility(View.GONE);
+        gridWrap.addView(emptyText, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
+        tourProg = new View(this);
+        tourProg.setBackgroundColor(0xFFFF2E7E);
+        tourProg.setPivotX(0);
+        tourProg.setVisibility(View.GONE);
+        gridWrap.addView(tourProg, new FrameLayout.LayoutParams(-1, dp(3), Gravity.TOP));
+        tourLabel = new TextView(this);
+        tourLabel.setTextColor(Color.WHITE);
+        tourLabel.setTextSize(12);
+        tourLabel.setTypeface(Typeface.DEFAULT_BOLD);
+        tourLabel.setBackgroundColor(0xCCFF2E7E);
+        tourLabel.setPadding(dp(6), dp(2), dp(6), dp(2));
+        tourLabel.setVisibility(View.GONE);
+        FrameLayout.LayoutParams tl = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT);
+        tl.setMargins(0, dp(3), 0, 0);
+        gridWrap.addView(tourLabel, tl);
+        col.addView(gridWrap, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         infoOn = prefs.getBoolean("info", true);
         azanOn = prefs.getBoolean("azan", true);
@@ -333,22 +374,42 @@ public class MainActivity extends Activity {
     }
 
     void updateLabels() {
-        int n = activeCams().size();
+        int n = active().size();
         int groups = Math.max(1, (int) Math.ceil(n / (double) perScreen));
         if (group >= groups) group = 0;
         groupLabel.setText("Grup " + (group + 1) + "/" + groups);
         gridBtn.setText("▦ " + perScreen + " per layar");
+        if (regionBtn != null) regionBtn.setText("📍 " + regionName());
+        if (tourBtn != null) tourBtn.setText(tourSec > 0 ? "■ Tur: " + tourSec + " dtk" : "▶ Mode tur");
+        if (tourLabel != null) {
+            tourLabel.setText("▶ TUR · " + regionName() + " · Grup " + (group + 1) + "/" + groups);
+            tourLabel.setVisibility(tourSec > 0 ? View.VISIBLE : View.GONE);
+        }
         if (infoBtn != null) infoBtn.setText("ℹ Info: " + (infoOn ? "Nyala" : "Mati"));
         if (azanBtn != null) azanBtn.setText("🕌 Azan: " + (azanOn ? "Nyala" : "Mati"));
     }
 
     // ------------------------------------------------------------------ grid logic
 
-    List<Integer> activeCams() {
-        List<Integer> a = new ArrayList<>();
-        for (int i = 0; i < CAM_ID.length; i++) if (enabled[i]) a.add(i);
-        if (a.isEmpty()) for (int i = 0; i < CAM_ID.length; i++) a.add(i);
+    String regionName() {
+        return "B".equals(region) ? "Kab. Banyuasin" : "P".equals(region) ? "Kota Palembang" : "Semua wilayah";
+    }
+
+    boolean inRegion(CamList.Cam c) {
+        return "all".equals(region) || region.charAt(0) == c.reg;
+    }
+
+    /** Kamera yang tampil: sesuai wilayah, tidak dimatikan, dan (untuk Palembang) sedang online seperti di web. */
+    List<CamList.Cam> active() {
+        List<CamList.Cam> a = new ArrayList<>();
+        for (CamList.Cam c : all) if (inRegion(c) && !disabled.contains(c.id) && c.status == 1) a.add(c);
         return a;
+    }
+
+    boolean needsBya() {
+        if ("P".equals(region)) return false;
+        for (CamList.Cam c : all) if (c.reg == 'B' && !disabled.contains(c.id)) return true;
+        return false;
     }
 
     Tile tile(int i) {
@@ -362,7 +423,7 @@ public class MainActivity extends Activity {
 
     void showGroup(boolean forceReload) {
         if (focused != null) unfocus();
-        List<Integer> act = activeCams();
+        List<CamList.Cam> act = active();
         updateLabels();
         int start = group * perScreen;
         int delay = 0;
@@ -372,13 +433,15 @@ public class MainActivity extends Activity {
                 Tile t = tile(i);
                 t.setVisibility(View.VISIBLE);
                 if (!paused) t.web.onResume();
-                int ci = act.get(idx);
-                if (forceReload || t.cam != CAM_ID[ci]) {
-                    t.cam = -1; // tandai belum dimuat
-                    final int c = ci;
+                final CamList.Cam c = act.get(idx);
+                if (forceReload || t.cam == null || !t.cam.id.equals(c.id)) {
+                    t.cam = null; // tandai belum dimuat
+                    t.pending = c;
                     // muat bertahap agar server tidak dibanjiri permintaan sekaligus
-                    h.postDelayed(() -> t.load(CAM_ID[c], CAM_NAME[c]), delay);
-                    delay += 350;
+                    h.postDelayed(() -> {
+                        if (t.pending == c) t.load(c);
+                    }, delay);
+                    delay += 300;
                 }
             } else if (i < tiles.size()) {
                 Tile t = tiles.get(i);
@@ -386,14 +449,151 @@ public class MainActivity extends Activity {
                 t.setVisibility(View.GONE);
             }
         }
+        if (act.isEmpty()) {
+            boolean waitP = false;
+            for (CamList.Cam c : all) if (inRegion(c) && c.reg == 'P' && c.status == 0) waitP = true;
+            emptyText.setText(waitP || probing ? "Memeriksa kamera Kota Palembang yang sedang online…"
+                    : "Tidak ada kamera yang bisa ditampilkan.\nCoba ganti wilayah, tekan ⟳ Muat ulang, atau buka Pilih kamera.");
+            emptyText.setVisibility(View.VISIBLE);
+        } else {
+            emptyText.setVisibility(View.GONE);
+        }
         grid.requestLayout();
     }
 
+    void cycleRegion() {
+        region = REGIONS[(indexOf(REGIONS, region) + 1) % REGIONS.length];
+        prefs.edit().putString("region", region).apply();
+        group = 0;
+        if (needsBya() && !hasClearance()) showGate("Menyiapkan koneksi ke CCTV Banyuasin…");
+        else showGroup(false);
+        restartTourTimer();
+    }
+
+    // ------------------------------------------------------------------ daftar kamera dari web + cek online
+
+    String readAsset(String name) {
+        try {
+            java.io.InputStream in = getAssets().open(name);
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            in.close();
+            return out.toString("UTF-8");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Ambil daftar kamera terbaru dari web, lalu cek kamera Palembang mana yang online (8 sekaligus, seperti web). */
+    void refreshCams() {
+        if (probing) return;
+        probing = true;
+        final int gen = ++listGen;
+        new Thread(() -> {
+            try {
+                String html = CamList.httpGet(CamList.WEB_SRC, 10000, 2 * 1024 * 1024);
+                final List<CamList.Cam> fresh = CamList.parse(html);
+                if (fresh.size() > 5) {
+                    prefs.edit().putString("webSrc", html).apply();
+                    // pertahankan status online yang sudah diketahui
+                    java.util.Map<String, Integer> st = new java.util.HashMap<>();
+                    for (CamList.Cam c : all) st.put(c.id, c.status);
+                    for (CamList.Cam c : fresh) if (c.reg == 'P' && st.containsKey(c.id)) c.status = st.get(c.id);
+                    runOnUiThread(() -> {
+                        all = fresh;
+                        updateLabels();
+                    });
+                    Thread.sleep(300);
+                }
+            } catch (Throwable ignored) {
+            }
+            final List<CamList.Cam> list = all;
+            final java.util.concurrent.ConcurrentLinkedQueue<CamList.Cam> q = new java.util.concurrent.ConcurrentLinkedQueue<>();
+            for (CamList.Cam c : list) if (c.reg == 'P') q.add(c);
+            Thread[] ws = new Thread[8];
+            for (int i = 0; i < ws.length; i++) {
+                ws[i] = new Thread(() -> {
+                    CamList.Cam c;
+                    while ((c = q.poll()) != null) CamList.probe(c);
+                });
+                ws[i].start();
+            }
+            for (Thread w : ws) {
+                try {
+                    w.join();
+                } catch (InterruptedException ignored) {
+                }
+            }
+            runOnUiThread(() -> {
+                probing = false;
+                if (gen != listGen || isFinishing()) return;
+                int on = 0, off = 0;
+                for (CamList.Cam c : all) if (c.reg == 'P') { if (c.status == 1) on++; else off++; }
+                if (!"B".equals(region) && on + off > 0)
+                    Toast.makeText(this, "Kota Palembang: " + on + " kamera online, " + off + " offline", Toast.LENGTH_SHORT).show();
+                if (!gateShowing) showGroup(false);
+            });
+        }).start();
+    }
+
+    // ------------------------------------------------------------------ mode tur
+
+    void cycleTour() {
+        tourSec = TOUR_OPTS[(indexOf(TOUR_OPTS, tourSec) + 1) % TOUR_OPTS.length];
+        prefs.edit().putInt("tourSec", tourSec).apply();
+        if (tourSec > 0) {
+            startTour();
+            Toast.makeText(this, "Mode tur: grup kamera berganti tiap " + tourSec + " detik", Toast.LENGTH_SHORT).show();
+        } else stopTour();
+        updateLabels();
+    }
+
+    final Runnable tourStep = new Runnable() {
+        @Override
+        public void run() {
+            if (tourSec <= 0) return;
+            // jangan berganti saat kamera sedang diperbesar, saat verifikasi, atau saat azan
+            if (focused == null && !gateShowing && azanBox == null && !paused) {
+                int n = active().size();
+                int groups = Math.max(1, (int) Math.ceil(n / (double) perScreen));
+                if (groups > 1) changeGroup(1);
+            }
+            restartTourTimer();
+        }
+    };
+
+    void startTour() {
+        restartTourTimer();
+        updateLabels();
+    }
+
+    void restartTourTimer() {
+        h.removeCallbacks(tourStep);
+        tourProg.animate().cancel();
+        if (tourSec <= 0) {
+            tourProg.setVisibility(View.GONE);
+            return;
+        }
+        tourProg.setVisibility(View.VISIBLE);
+        tourProg.setScaleX(0f);
+        tourProg.animate().scaleX(1f).setDuration(tourSec * 1000L).setInterpolator(new android.view.animation.LinearInterpolator()).start();
+        h.postDelayed(tourStep, tourSec * 1000L);
+    }
+
+    void stopTour() {
+        tourSec = 0;
+        restartTourTimer();
+        updateLabels();
+    }
+
     void changeGroup(int d) {
-        int n = activeCams().size();
+        int n = active().size();
         int groups = Math.max(1, (int) Math.ceil(n / (double) perScreen));
         group = ((group + d) % groups + groups) % groups;
         showGroup(false);
+        if (tourSec > 0 && d != 0) restartTourTimer();
     }
 
     void cycleGrid() {
@@ -410,31 +610,45 @@ public class MainActivity extends Activity {
             return;
         }
         showGroup(true);
+        if (!"B".equals(region)) refreshCams();
     }
 
     void chooseCams() {
-        String[] names = new String[CAM_ID.length];
-        for (int i = 0; i < names.length; i++) names[i] = "Cam " + CAM_ID[i] + " · " + CAM_NAME[i];
-        final boolean[] tmp = enabled.clone();
+        final List<CamList.Cam> list = new ArrayList<>();
+        for (CamList.Cam c : all) if (inRegion(c)) list.add(c);
+        String[] names = new String[list.size()];
+        final boolean[] tmp = new boolean[list.size()];
+        for (int i = 0; i < names.length; i++) {
+            CamList.Cam c = list.get(i);
+            names[i] = c.label() + (c.status == -1 ? "  (offline)" : c.status == 0 ? "  (dicek…)" : "");
+            tmp[i] = !disabled.contains(c.id);
+        }
         new AlertDialog.Builder(this)
-                .setTitle("Kamera yang ditampilkan")
+                .setTitle("Kamera " + regionName())
                 .setMultiChoiceItems(names, tmp, (d, which, checked) -> tmp[which] = checked)
                 .setPositiveButton("Simpan", (d, w) -> {
-                    System.arraycopy(tmp, 0, enabled, 0, tmp.length);
-                    StringBuilder sb = new StringBuilder(",");
-                    for (int i = 0; i < CAM_ID.length; i++) if (enabled[i]) sb.append(CAM_ID[i]).append(',');
-                    prefs.edit().putString("enabled", sb.toString()).apply();
+                    for (int i = 0; i < tmp.length; i++) {
+                        if (tmp[i]) disabled.remove(list.get(i).id);
+                        else disabled.add(list.get(i).id);
+                    }
+                    saveDisabled();
                     group = 0;
                     showGroup(false);
                 })
                 .setNeutralButton("Semua", (d, w) -> {
-                    for (int i = 0; i < enabled.length; i++) enabled[i] = true;
-                    prefs.edit().remove("enabled").apply();
+                    for (CamList.Cam c : list) disabled.remove(c.id);
+                    saveDisabled();
                     group = 0;
                     showGroup(false);
                 })
                 .setNegativeButton("Batal", null)
                 .show();
+    }
+
+    void saveDisabled() {
+        StringBuilder sb = new StringBuilder();
+        for (String id : disabled) sb.append(id).append(',');
+        prefs.edit().putString("disabled", sb.toString()).apply();
     }
 
     void toggleFocus(Tile t) {
@@ -487,6 +701,28 @@ public class MainActivity extends Activity {
         w.setWebChromeClient(new WebChromeClient());
         if (!interactive) w.setFocusable(false);
         return w;
+    }
+
+    /** hls.js dibawa di dalam aplikasi (tidak perlu unduh dari CDN). */
+    WebResourceResponse assetResponse(Uri u) {
+        if (u == null || !"appassets.androidplatform.net".equals(u.getHost())) return null;
+        String path = u.getPath();
+        if (!"/hls.min.js".equals(path)) return null;
+        try {
+            return new WebResourceResponse("application/javascript", "UTF-8", getAssets().open("hls.min.js"));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static String jsString(String s) {
+        StringBuilder b = new StringBuilder("\"");
+        for (char ch : s.toCharArray()) {
+            if (ch == '"' || ch == '\\') b.append('\\').append(ch);
+            else if (ch < 32 || ch == '<' || ch == '>') b.append(String.format("\\u%04x", (int) ch));
+            else b.append(ch);
+        }
+        return b.append('"').toString();
     }
 
     static boolean allowedUrl(Uri u) {
@@ -573,10 +809,12 @@ public class MainActivity extends Activity {
         gate.bringToFront();
         // jeda kamera di belakang supaya tidak ikut memicu cek Cloudflare berulang-ulang
         for (Tile t : tiles) t.web.onPause();
-        List<Integer> act = activeCams();
-        int cam = CAM_ID[act.get(Math.min(group * perScreen, act.size() - 1))];
+        String url = null;
+        for (CamList.Cam c : active()) if (c.reg == 'B') { url = c.url; break; }
+        if (url == null) for (CamList.Cam c : all) if (c.reg == 'B') { url = c.url; break; }
+        if (url == null) url = BASE + "/stream/1";
         gateWeb.onResume();
-        gateWeb.loadUrl(BASE + "/stream/" + cam);
+        gateWeb.loadUrl(url);
         gateWeb.requestFocus();
         h.removeCallbacks(gateCheck);
         h.postDelayed(gateCheck, 1500);
@@ -611,6 +849,7 @@ public class MainActivity extends Activity {
         gateWeb.onPause();
         gate.setVisibility(View.GONE);
         for (Tile t : tiles) t.challengeSince = 0;
+        restartTourTimer();
         Toast.makeText(this, "Terhubung. Memuat kamera…", Toast.LENGTH_SHORT).show();
         showGroup(true);
     }
@@ -621,7 +860,7 @@ public class MainActivity extends Activity {
         public void run() {
             if (!gateShowing && !paused) {
                 for (final Tile t : tiles) {
-                    if (t.getVisibility() != View.VISIBLE || t.cam < 0) continue;
+                    if (t.getVisibility() != View.VISIBLE || t.cam == null || t.cam.reg != 'B') continue;
                     t.web.evaluateJavascript(JS_IS_CHALLENGE, v -> {
                         if ("true".equals(v)) {
                             t.status.setText("Verifikasi Cloudflare…");
@@ -870,6 +1109,11 @@ public class MainActivity extends Activity {
         return super.onKeyDown(keyCode, event);
     }
 
+    static int indexOf(String[] a, String v) {
+        for (int i = 0; i < a.length; i++) if (a[i].equals(v)) return i;
+        return -1;
+    }
+
     static int indexOf(int[] a, int v) {
         for (int i = 0; i < a.length; i++) if (a[i] == v) return i;
         return -1;
@@ -883,8 +1127,8 @@ public class MainActivity extends Activity {
         final TextView label;
         final TextView status;
         final View touch;
-        int cam = -1;
-        String name = "";
+        CamList.Cam cam;
+        CamList.Cam pending;
         long challengeSince;
 
         Tile(Context c) {
@@ -970,9 +1214,15 @@ public class MainActivity extends Activity {
                 }
 
                 @Override
+                public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                    WebResourceResponse a = assetResponse(r.getUrl());
+                    return a != null ? a : super.shouldInterceptRequest(v, r);
+                }
+
+                @Override
                 public void onPageFinished(WebView v, String url) {
                     if (url == null || url.startsWith("about:")) return;
-                    v.evaluateJavascript(JS_FIT, null);
+                    if (cam != null && cam.reg == 'B') v.evaluateJavascript(JS_FIT, null);
                     status.setVisibility(View.GONE);
                 }
 
@@ -982,9 +1232,9 @@ public class MainActivity extends Activity {
                         status.setText("Gagal memuat. Tekan lama untuk coba lagi.");
                         status.setVisibility(View.VISIBLE);
                         // coba lagi otomatis
-                        final int want = cam;
+                        final CamList.Cam want = cam;
                         h.postDelayed(() -> {
-                            if (cam == want && want >= 0 && getVisibility() == View.VISIBLE) reload();
+                            if (cam == want && want != null && getVisibility() == View.VISIBLE) reload();
                         }, 15000);
                     }
                 }
@@ -1007,33 +1257,36 @@ public class MainActivity extends Activity {
             }
             web = makeWeb();
             addView(web, 0, new LayoutParams(-1, -1));
-            if (cam >= 0) {
-                int c = cam;
-                cam = -1;
-                load(c, name);
+            if (cam != null) load(cam);
+        }
+
+        void load(CamList.Cam c) {
+            if (getVisibility() == View.GONE) return;
+            pending = null;
+            cam = c;
+            challengeSince = 0;
+            label.setText(c.label());
+            status.setText("Memuat " + c.shortName() + "…");
+            status.setVisibility(View.VISIBLE);
+            if (c.reg == 'B') {
+                web.loadUrl(c.url);
+            } else {
+                // pemutar HLS lokal; asal halaman = server stream Palembang, jadi tidak terhalang CORS
+                web.loadDataWithBaseURL("https://stream.palembang.go.id/",
+                        playerHtml.replace("__SRC__", jsString(c.url)), "text/html", "UTF-8", null);
             }
         }
 
-        void load(int camId, String nm) {
-            if (getVisibility() == View.GONE) return;
-            cam = camId;
-            name = nm;
-            challengeSince = 0;
-            label.setText("Cam " + camId + " · " + nm);
-            status.setText("Memuat " + nm + "…");
-            status.setVisibility(View.VISIBLE);
-            web.loadUrl(BASE + "/stream/" + camId);
-        }
-
         void reload() {
-            if (cam < 0) return;
-            Toast.makeText(getContext(), "Muat ulang " + name, Toast.LENGTH_SHORT).show();
-            load(cam, name);
+            if (cam == null) return;
+            Toast.makeText(getContext(), "Muat ulang " + cam.shortName(), Toast.LENGTH_SHORT).show();
+            load(cam);
         }
 
         void unload() {
-            if (cam < 0) return;
-            cam = -1;
+            pending = null;
+            if (cam == null) return;
+            cam = null;
             web.stopLoading();
             web.loadUrl("about:blank");
             web.onPause();

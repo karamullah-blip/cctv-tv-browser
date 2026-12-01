@@ -1,10 +1,13 @@
-# CCTV Banyuasin (Android, multi-view)
+# CCTV Banyuasin & Palembang (Android, multi-view)
 
-Aplikasi Android untuk menonton CCTV publik Kabupaten Banyuasin (cctv.banyuasinkab.go.id) beberapa kamera sekaligus.
+Aplikasi Android untuk menonton CCTV publik Kabupaten Banyuasin (cctv.banyuasinkab.go.id) dan Kota Palembang (stream.palembang.go.id) beberapa kamera sekaligus.
 
 ## Fitur
 - **Lolos cek Cloudflare di awal**: saat pertama dibuka muncul layar Verifikasi. Selesaikan cek Cloudflare sekali (biasanya otomatis, kadang ketuk kotak centang). Cookie-nya dipakai bersama oleh semua kamera, jadi grid langsung jalan. Bila cookie kedaluwarsa, layar Verifikasi muncul lagi otomatis.
-- **Multi-view**: 1, 2, 4, 6, atau 9 kamera per layar. Susunan grid menyesuaikan HP tegak/mendatar, tablet, dan TV.
+- **Pilihan wilayah**: 📍 Semua wilayah / Kab. Banyuasin / Kota Palembang.
+- **Kamera Palembang mengikuti versi web**: daftar, nama lokasi, urutan, kamera tersembunyi, dan stream tambahan dibaca dari `index.html` di repo cctvpalembang/cctv. Hanya kamera yang online yang ditampilkan, sama seperti web.
+- **Mode tur**: grup kamera berganti otomatis tiap 10/20/30/60 detik.
+- **Multi-view**: 1, 2, 4, 6, 8, atau 9 kamera per layar. Susunan grid menyesuaikan HP tegak/mendatar, tablet, dan TV.
 - **Grup kamera**: tombol ◀ ▶ atau geser kiri/kanan untuk grup berikutnya. Remote TV: CH+/CH−.
 - **Ketuk kamera** untuk memperbesar, ketuk lagi / Back untuk kembali ke grid. **Tekan lama** untuk memuat ulang kamera itu.
 - **Pilih kamera**: pilih kamera mana saja yang ikut ditampilkan.
