@@ -9,6 +9,8 @@ Aplikasi Android untuk menonton CCTV publik Kabupaten Banyuasin (cctv.banyuasink
 - **Ketuk kamera** untuk memperbesar, ketuk lagi / Back untuk kembali ke grid. **Tekan lama** untuk memuat ulang kamera itu.
 - **Pilih kamera**: pilih kamera mana saja yang ikut ditampilkan.
 - **Layar penuh**: sembunyikan menu, ketuk ☰ untuk memunculkannya lagi.
+- **Pita info seperti versi web**: tanggal & jam WIB, berita jalan Sumsel berjalan, cuaca kota-kota Sumsel, kualitas udara (AQI), jadwal sholat berikutnya, curah hujan Palembang, titik api, hitung mundur hari besar, dan kondisi ruas jalan nasional. Tombol **ℹ Info** untuk menyembunyikan/menampilkan.
+- **Azan otomatis**: saat masuk waktu sholat (Palembang), kotak kamera pertama memutar video azan. Tombol **🕌 Azan** untuk menyalakan/mematikan, **▶ Uji azan** untuk mencoba.
 - Bisa dipakai bersama mode layar terpisah (split screen) Android.
 
 ## Build

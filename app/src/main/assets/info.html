@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--hot:#ff2e7e;--mute:#8fb3c0}
+*{box-sizing:border-box}
+html,body{margin:0;background:#06222e;color:#e6f4f9;font:600 14px/1.2 system-ui,Roboto,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+.tick{display:flex;flex-direction:column;border-top:3px solid var(--hot)}
+.tleft{display:flex;align-items:center;gap:8px;min-height:26px;padding:2px 10px;background:#0b3040;white-space:nowrap;overflow:hidden}
+#tkDate{flex:none;font-size:13px}
+.tsep{opacity:.6;flex:none}
+#tkWx{flex:none;transition:opacity .4s;font-size:13px;white-space:nowrap;overflow:hidden;max-width:24em}
+#tkWx small,#tkRuas small{color:var(--mute);font-weight:500}
+#tkWx i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+#tkRuas{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:12px;transition:opacity .4s}
+#tkRuas b{background:#fff;color:var(--hot);border-radius:4px;padding:1px 5px;margin-right:4px;font-size:11px}
+#tkRuas .mp{background:#7b1f1f;color:#fff;border-radius:4px;padding:1px 5px;margin-left:2px}
+#tkRuas[hidden],#tkRuasSep[hidden],#tkSrc[hidden]{display:none}
+.sp{flex:1}
+.tsrc{flex:none;font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}
+.tvw{height:30px;overflow:hidden;display:flex;align-items:center}
+.trk{flex:none;width:max-content;display:flex;white-space:nowrap;will-change:transform;animation:tk var(--dur,60s) linear infinite;font-size:15px}
+.trk>a,.trk>span{flex:none;white-space:nowrap;color:inherit;text-decoration:none;padding:0 18px}
+.trk a::before{content:"\25CF";color:var(--hot);margin-right:10px;font-size:10px;vertical-align:middle}
+@keyframes tk{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+/* layar sempit (HP tegak): info jalan di baris sendiri */
+@media(max-width:760px){.tleft{flex-wrap:wrap;row-gap:2px;white-space:normal}.sp,#tkRuasSep,.tsrc{display:none!important}
+ #tkRuas{flex:1 1 100%;white-space:normal;line-height:1.3}#tkDate,#tkWx{font-size:12px}.trk{font-size:14px}}
+</style></head><body>
+<div id="tick" class="tick"><div class="tleft"><div id="tkDate">–</div><span class="tsep">·</span><div id="tkWx">Memuat cuaca…</div><span class="tsep" id="tkRuasSep" hidden>·</span><div id="tkRuas" hidden></div><span class="sp"></span><div class="tsrc" id="tkSrc" hidden></div></div><div class="tvw"><div class="trk" id="tkTrk"><span>Memuat berita…</span></div></div></div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const NATIVE=window.Android||null;
+// laporkan tinggi pita ke aplikasi supaya ukurannya pas
+let lastH=0;const lapor=()=>{const h=document.getElementById('tick').offsetHeight;if(h&&h!==lastH){lastH=h;try{NATIVE&&NATIVE.setHeight(h)}catch(e){}}};
+if(window.ResizeObserver)new ResizeObserver(lapor).observe(document.getElementById('tick'));addEventListener('resize',lapor);setInterval(lapor,2000);
+const BERITA={url:'https://raw.githubusercontent.com/cctvpalembang/cctv/main/news.json',nama:'Berita Jalan Sumsel',cadangan:{url:'https://sumsel.antaranews.com/rss/terkini.xml',nama:'ANTARA Sumsel'},maks:20,segarkanMenit:10};
+{
+  const tz={timeZone:'Asia/Jakarta'};
+  const tick=()=>{const d=new Date();$('tkDate').textContent=d.toLocaleDateString('id-ID',Object.assign({weekday:'long',day:'numeric',month:'long',year:'numeric'},tz))+' · '+d.toLocaleTimeString('id-ID',Object.assign({hour:'2-digit',minute:'2-digit'},tz))+' WIB'};
+  tick();setInterval(tick,15000);
+  $('tkSrc').textContent=BERITA.nama;
+  const show=items=>{const trk=$('tkTrk');
+    const no=(i)=>items.length>1?`<b style="color:var(--hot)">(${i+1})</b> `:'';
+    const html=items.map((x,i)=>x.link?`<a href="${esc(x.link)}" target="_blank" rel="noopener">${no(i)}${esc(x.title)}${x.source?' <small style="color:#8fb3c0;font-weight:400">· '+esc(x.source)+'</small>':''}</a>`:`<span>${no(i)}${esc(x.title)}</span>`).join('');
+    trk.innerHTML=html+html; // digandakan supaya berjalan tanpa putus
+    trk.style.setProperty('--dur',Math.max(20,items.reduce((n,x)=>n+x.title.length+6,0)*0.13)+'s')}; // ±70 piksel/detik
+  const parse=t=>{t=t.trim();let out=[];
+    if(t[0]==='<'){const x=new DOMParser().parseFromString(t,'text/xml');
+      out=[...x.querySelectorAll('item,entry')].map(it=>{const l=it.querySelector('link');return{title:(it.querySelector('title')||{}).textContent,link:l?(l.getAttribute('href')||l.textContent):''}})}
+    else{const j=JSON.parse(t),a=Array.isArray(j)?j:(j.items||j.data||j.articles||j.posts||[]);
+      out=a.map(o=>({title:o.title||o.judul||o.headline,link:o.link||o.url||'',source:o.source||''}))}
+    return out.filter(o=>o.title&&o.title.trim()).map(o=>({title:o.title.trim(),source:o.source||'',link:/^https?:/.test(o.link||'')?o.link.trim():''})).slice(0,BERITA.maks)};
+  const get=async u=>{const r=await fetch(u,{cache:'no-store'});if(!r.ok)throw 0;const it=parse(await r.text());if(!it.length)throw 0;return it};
+  const load=async()=>{for(const f of [BERITA,{url:'news.json',nama:BERITA.nama},BERITA.cadangan])if(f&&f.url)try{const it=await get(f.url);$('tkSrc').textContent=f.nama;show(it);return}catch(e){}
+    if(!$('tkTrk').querySelector('a'))show([{title:'Berita belum bisa dimuat. Pantau CCTV Kota Palembang & Kabupaten Banyuasin.'}])};
+  load();setInterval(load,BERITA.segarkanMenit*60000);
+}
+const KOTA_CUACA=[["Palembang",-2.976,104.775],["Lubuklinggau",-3.296,102.861],["Muara Enim",-3.651,103.770],["Sekayu",-2.883,103.849],
+  ["Pagar Alam",-4.022,103.255],["Martapura",-4.316,104.354],["Baturaja",-4.129,104.168]];
+{
+  const KODE={0:['Cerah','☀️'],1:['Cerah berawan','🌤️'],2:['Berawan','⛅'],3:['Mendung','☁️'],45:['Berkabut','🌫️'],48:['Berkabut','🌫️'],
+    51:['Gerimis ringan','🌦️'],53:['Gerimis','🌦️'],55:['Gerimis lebat','🌧️'],56:['Gerimis','🌦️'],57:['Gerimis','🌦️'],
+    61:['Hujan ringan','🌦️'],63:['Hujan sedang','🌧️'],65:['Hujan lebat','🌧️'],66:['Hujan','🌧️'],67:['Hujan lebat','🌧️'],
+    80:['Hujan lokal ringan','🌦️'],81:['Hujan lokal','🌧️'],82:['Hujan lokal lebat','🌧️'],95:['Badai petir','⛈️'],96:['Badai petir','⛈️'],99:['Badai petir','⛈️']};
+  // Kota yang juga ditampilkan kualitas udaranya (US AQI, Open-Meteo)
+  const KOTA_UDARA=['Palembang','Lubuklinggau','Muara Enim','Pagar Alam'];
+  const AQI=[[50,'Baik','#18a36b'],[100,'Sedang','#f2c200'],[150,'Kurang sehat','#ff8a00'],[200,'Tidak sehat','#e53935'],[300,'Sangat tidak sehat','#8e24aa'],[1e9,'Berbahaya','#7b1f1f']];
+  let data=[],udara={},k=0;const el=$('tkWx');
+  // Urutan bergantian: cuaca kota, lalu udara kota itu (bila ada), lalu kota berikutnya
+  // + jadwal sholat berikutnya (Palembang) tiap 4 item, + titik api Sumsel sekali per putaran
+  let sholat=null,api=null,hujan=null;
+  // Urutan: cuaca (+AQI kota itu), curah hujan, waktu sholat, Tahun Baru, Ramadhan, Idul Fitri, titik api
+  const urutan=()=>{const o=[];for(const d of data){o.push(d);if(udara[d.nama])o.push(udara[d.nama])}
+    if(hujan)o.push({jenis:'hujan'});if(sholat)o.push({jenis:'sholat'});o.push(...hitung());if(api)o.push({jenis:'api'});return o};
+  // Hitung mundur: Tahun Baru, 1 Ramadhan, Idul Fitri (tanggal pemerintah bila sudah ada, selain itu kalender Umm al-Qura)
+  const RESMI={1448:{r:'2027-02-08',f:'2027-03-10'}}; // f: SKB 3 Menteri 2027 (Idul Fitri 10-11 Mar); r: perkiraan, menunggu sidang isbat
+  const hijri=new Intl.DateTimeFormat('en-u-ca-islamic-umalqura',{day:'numeric',month:'numeric',year:'numeric',timeZone:'UTC'});
+  const cariH=(dari,bln)=>{let d=new Date(dari);for(let k=0;k<400;k++){const p=Object.fromEntries(hijri.formatToParts(d).map(x=>[x.type,x.value]));
+      if(+p.month===bln&&+p.day===1)return {t:d,th:parseInt(p.year)};d=new Date(d.getTime()+864e5)}return null};
+  const tglH=(dari,bln,kunci)=>{const h=cariH(dari,bln);if(!h)return null;const o=RESMI[h.th]&&RESMI[h.th][kunci];return o?{t:new Date(o+'T00:00:00Z'),th:h.th}:h};
+  const hitung=()=>{const n=new Date(Date.now()+7*3600000),hariIni=Date.UTC(n.getUTCFullYear(),n.getUTCMonth(),n.getUTCDate()),sisa=t=>Math.round((t-hariIni)/864e5),out=[];
+    const ty=n.getUTCFullYear()+1;out.push({jenis:'hitung',ikon:'🎆',teks:n.getUTCMonth()===0&&n.getUTCDate()===1?`Selamat Tahun Baru ${ty-1}`:`${sisa(Date.UTC(ty,0,1))} hari menjelang Tahun Baru ${ty}`});
+    try{let fit=tglH(hariIni-3*864e5,10,'f');if(fit&&sisa(fit.t)<0)fit=tglH(fit.t.getTime()+5*864e5,10,'f');const ram=tglH(hariIni+864e5,9,'r');
+      const puasa=fit&&ram&&ram.th>fit.th; // Ramadhan berikutnya sudah tahun depan = sekarang sedang bulan Ramadhan
+      if(ram&&!puasa)out.push({jenis:'hitung',ikon:'🌙',teks:`${sisa(ram.t)} hari menjelang 1 Ramadhan ${ram.th} H`});
+      if(fit)out.push({jenis:'hitung',ikon:'🕌',teks:sisa(fit.t)<=0?`Selamat Idul Fitri ${fit.th} H`:`${sisa(fit.t)} hari menjelang Idul Fitri ${fit.th} H`});
+    }catch(e){}
+    return out};
+  const SHOLAT=[['Fajr','Subuh'],['Dhuhr','Dzuhur'],['Asr','Ashar'],['Maghrib','Maghrib'],['Isha','Isya']];
+  const berikut=()=>{const now=new Date(),wib=new Date(now.getTime()+(now.getTimezoneOffset()+420)*60000),m=wib.getHours()*60+wib.getMinutes();
+    for(const [kk,nm] of SHOLAT){const [h,mm]=(sholat[kk]||'').split(':').map(Number);const t=h*60+mm;if(t>m)return {nm,jam:h,mnt:mm,sisa:t-m}}
+    const [h,mm]=sholat.Fajr.split(':').map(Number);return {nm:'Subuh',jam:h,mnt:mm,sisa:h*60+mm+1440-m}};
+  const durasi=x=>x>=60?Math.floor(x/60)+' jam '+(x%60)+' menit':x+' menit';
+  const show=()=>{const o=urutan();if(!o.length)return;const d=o[k++%o.length];el.style.opacity=0;
+    setTimeout(()=>{if(d.jenis==='hujan'){const ik=/sangat|lebat/i.test(hujan.intensitas)?'⛈️':hujan.mm>0?'🌧️':'🌤️';
+        el.innerHTML=`${ik} Curah hujan ${esc(hujan.pos)} jam ${esc(hujan.jam)} WIB – ${String(hujan.mm).replace('.',',')} mm, ${esc(hujan.intensitas)}`;
+        el.title='Pos ARR Ilir Timur 1 · SITAJIR PUPR Kota Palembang (akumulasi 1 jam)'}
+      else if(d.jenis==='hitung'){el.innerHTML=`${d.ikon} ${esc(d.teks)}`;el.title=d.teks+' (tanggal hijriah bisa bergeser sesuai sidang isbat)'}
+      else if(d.jenis==='sholat'){const b=berikut(),p=n=>String(n).padStart(2,'0');
+        el.innerHTML=`🕌 ${b.nm} ${p(b.jam)}.${p(b.mnt)} (${durasi(b.sisa)} lagi)`;el.title='Jadwal sholat Palembang (Kemenag, via Aladhan)'}
+      else if(d.jenis==='api'){const t=api.teratas&&api.teratas[0];
+        el.innerHTML=`🔥 Titik api Sumsel 24 jam: ${api.jumlah} <small>${t?'terbanyak '+esc(t.daerah)+' '+t.jumlah:''}</small>`;
+        el.title='Titik api (hotspot) 24 jam terakhir di Sumsel, '+api.tinggi+' keyakinan tinggi · '+api.sumber+' · perkiraan'}
+      else if(d.aqi!=null){const [,txt,col]=AQI.find(a=>d.aqi<=a[0]);
+        el.innerHTML=`<i style="background:${col}"></i>Udara ${esc(d.nama)}: AQI ${d.aqi} <small>${txt}</small>`;
+        el.title='Kualitas udara '+d.nama+' · US AQI '+d.aqi+' · PM2.5 '+(d.pm!=null?d.pm.toFixed(1):'–')+' µg/m³ (Open-Meteo, perkiraan model)'}
+      else{const [txt,ic]=KODE[d.code]||['–','🌡️'];const icon=(d.code<=1&&!d.day)?'🌙':ic;
+        el.innerHTML=`${icon} ${esc(d.nama)} ${Math.round(d.t)}°C <small>${txt}</small>`;el.title='Cuaca '+d.nama+' (Open-Meteo)'}
+      el.innerHTML='<span class="wxi">'+el.innerHTML+'</span>';const sp=el.firstChild; // kecilkan huruf bila teks kepanjangan (lebar slot tetap)
+      sp.style.display='inline-block';
+      for(let f=parseFloat(getComputedStyle(el).fontSize);el.scrollWidth>el.clientWidth+1&&f>10.5;f-=.5)sp.style.fontSize=f+'px';
+      const lebih=el.scrollWidth-el.clientWidth;if(lebih>1&&sp.animate)sp.animate([{transform:'translateX(0)'},{transform:`translateX(-${lebih+4}px)`}],{duration:Math.max(1500,lebih*25),delay:900,fill:'forwards',easing:'ease-in-out'}); // teks panjang digeser pelan
+      el.style.opacity=1},300)};
+  const load=async()=>{try{
+    const u='https://api.open-meteo.com/v1/forecast?latitude='+KOTA_CUACA.map(c=>c[1]).join(',')+'&longitude='+KOTA_CUACA.map(c=>c[2]).join(',')+'&current=temperature_2m,weather_code,is_day&timezone=Asia%2FJakarta';
+    let j=await (await fetch(u)).json();if(!Array.isArray(j))j=[j];
+    const nd=j.map((r,i)=>r&&r.current?{nama:KOTA_CUACA[i][0],t:r.current.temperature_2m,code:r.current.weather_code,day:r.current.is_day}:null).filter(Boolean);
+    if(nd.length){const first=!data.length;data=nd;if(first)show()}}catch(e){if(!data.length)el.textContent='Cuaca belum tersedia'}};
+  const loadUdara=async()=>{try{
+    const kk=KOTA_CUACA.filter(c=>KOTA_UDARA.includes(c[0]));
+    const u='https://air-quality-api.open-meteo.com/v1/air-quality?latitude='+kk.map(c=>c[1]).join(',')+'&longitude='+kk.map(c=>c[2]).join(',')+'&current=us_aqi,pm2_5&timezone=Asia%2FJakarta';
+    let j=await (await fetch(u)).json();if(!Array.isArray(j))j=[j];const nu={};
+    j.forEach((r,i)=>{if(r&&r.current&&r.current.us_aqi!=null)nu[kk[i][0]]={nama:kk[i][0],aqi:Math.round(r.current.us_aqi),pm:r.current.pm2_5}});
+    udara=nu}catch(e){}};
+  const loadSholat=async()=>{try{const t=new Date(Date.now()+7*3600000),tg=t.getUTCDate()+'-'+(t.getUTCMonth()+1)+'-'+t.getUTCFullYear();
+    const j=await (await fetch('https://api.aladhan.com/v1/timings/'+tg+'?latitude=-2.976&longitude=104.775&method=20&timezonestring=Asia/Jakarta')).json();
+    if(j&&j.data&&j.data.timings)sholat=j.data.timings}catch(e){}};
+  const loadHujan=async()=>{for(const u of ['https://raw.githubusercontent.com/cctvpalembang/cctv/main/hujan.json','hujan.json'])try{
+    const j=await (await fetch(u,{cache:'no-store'})).json();if(j&&j.pos&&j.pos[0]){hujan=j.pos[0];return}}catch(e){}};
+  loadHujan();setInterval(loadHujan,10*60000);
+  const loadApi=async()=>{for(const u of ['https://raw.githubusercontent.com/cctvpalembang/cctv/main/hotspot.json','hotspot.json'])try{
+    const j=await (await fetch(u,{cache:'no-store'})).json();if(j&&j.jumlah!=null){api=j;return}}catch(e){}};
+  load();loadUdara();loadSholat();loadApi();setInterval(load,20*60000);setInterval(loadUdara,30*60000);setInterval(loadSholat,60*60000);setInterval(loadApi,30*60000);setInterval(show,5000);
+}
+// ===== KONDISI RUAS JALAN NASIONAL per PPK (ruas.json dari TomTom, diperbarui GitHub Actions tiap 30 menit) =====
+{
+  let list=[],k=0;const el=$('tkRuas');
+  const jam=m=>m>=60?Math.floor(m/60)+' j '+(m%60)+' mnt':m+' mnt';
+  const show=()=>{if(!list.length)return;const x=list[k++%list.length];el.style.opacity=0;
+    setTimeout(()=>{el.innerHTML=`<b>PPK ${esc(x.ppk)}</b>${esc(x.arah)} `+
+      (x.macet_parah_km>=0.1?`<span class="mp">Macet parah ${String(x.macet_parah_km).replace('.',',')} km</span>`:`· ${esc(x.kategori)}`)+
+      ` · ${jam(x.waktu_menit)} · ±${x.kecepatan} km/jam · ${String(x.jarak_km).replace('.',',')} km`;el.title=el.textContent;el.style.opacity=1},300)};
+  const load=async()=>{for(const u of ['https://raw.githubusercontent.com/cctvpalembang/cctv/main/ruas.json','ruas.json'])try{
+      const j=await (await fetch(u,{cache:'no-store'})).json();const nl=[];j.ruas.forEach(r=>r.arah.forEach(a=>nl.push(Object.assign({ppk:r.ppk},a))));
+      if(!nl.length)continue;const first=!list.length;list=nl;el.hidden=false;$('tkRuasSep').hidden=false;if(first)show();return}catch(e){}};
+  load();setInterval(load,10*60000);setInterval(show,6000);
+}
+
+// ===== AZAN: jadwal sholat Palembang; saat masuk waktu, aplikasi memutar video azan =====
+{
+  const NAMA={Fajr:'Subuh',Dhuhr:'Dzuhur',Asr:'Ashar',Maghrib:'Maghrib',Isha:'Isya'};
+  let jadwal=null,sudah='';
+  const wib=()=>new Date(Date.now()+(new Date().getTimezoneOffset()+420)*60000);
+  const muat=async()=>{try{const t=wib(),tg=t.getDate()+'-'+(t.getMonth()+1)+'-'+t.getFullYear();
+    const j=await (await fetch('https://api.aladhan.com/v1/timings/'+tg+'?latitude=-2.976&longitude=104.775&method=20&timezonestring=Asia/Jakarta')).json();
+    if(j&&j.data&&j.data.timings)jadwal=j.data.timings}catch(e){}};
+  const cek=()=>{if(!jadwal)return;const t=wib(),m=t.getHours()*60+t.getMinutes(),hari=t.toDateString();
+    for(const k of Object.keys(NAMA)){const [h,mm]=(jadwal[k]||'').split(':').map(Number);const target=h*60+mm,id=hari+k;
+      if(m>=target&&m<target+3&&!sudah.includes(id)){sudah+=id+';';try{NATIVE&&NATIVE.azan(NAMA[k])}catch(e){}break}}};
+  muat();setInterval(muat,3*3600000);setInterval(cek,15000);
+}
+</script></body></html>

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -24,6 +25,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -116,6 +118,16 @@ public class MainActivity extends Activity {
 
     boolean paused;
 
+    // pita info (berita, cuaca, AQI, sholat, dll.) dan azan
+    static final String INFO_BASE = "https://appassets.androidplatform.net/";
+    static final String AZAN_VIDEO = "0URHcNmcnUg";
+    WebView info;
+    boolean infoOn, azanOn;
+    Button infoBtn, azanBtn;
+    FrameLayout azanBox;
+    WebView azanWeb;
+    TextView azanTitle;
+
     // ------------------------------------------------------------------ lifecycle
 
     @Override
@@ -159,6 +171,7 @@ public class MainActivity extends Activity {
         paused = true;
         for (Tile t : tiles) t.web.onPause();
         if (gateWeb != null) gateWeb.onPause();
+        if (info != null) info.onPause();
         CookieManager.getInstance().flush();
     }
 
@@ -168,6 +181,7 @@ public class MainActivity extends Activity {
         paused = false;
         for (Tile t : tiles) if (t.getVisibility() == View.VISIBLE) t.web.onResume();
         if (gateWeb != null) gateWeb.onResume();
+        if (info != null && infoOn) info.onResume();
         hideSystemUi();
     }
 
@@ -176,6 +190,8 @@ public class MainActivity extends Activity {
         h.removeCallbacksAndMessages(null);
         for (Tile t : tiles) t.web.destroy();
         if (gateWeb != null) gateWeb.destroy();
+        if (info != null) info.destroy();
+        stopAzan();
         super.onDestroy();
     }
 
@@ -237,11 +253,26 @@ public class MainActivity extends Activity {
         bar.addView(gridBtn);
         bar.addView(btn("Pilih kamera", v -> chooseCams()));
         bar.addView(btn("⟳ Muat ulang", v -> reloadAll()));
+        infoBtn = btn("", v -> setInfo(!infoOn));
+        bar.addView(infoBtn);
+        azanBtn = btn("", v -> {
+            azanOn = !azanOn;
+            prefs.edit().putBoolean("azan", azanOn).apply();
+            updateLabels();
+        });
+        bar.addView(azanBtn);
+        bar.addView(btn("▶ Uji azan", v -> startAzan("(uji)")));
         bar.addView(btn("Verifikasi", v -> showGate("Verifikasi ulang Cloudflare…")));
         bar.addView(btn("⛶ Layar penuh", v -> setBarVisible(false)));
 
         grid = new GridLayer(this);
         col.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        infoOn = prefs.getBoolean("info", true);
+        azanOn = prefs.getBoolean("azan", true);
+        info = buildInfo();
+        col.addView(info, new LinearLayout.LayoutParams(-1, dp(60)));
+        info.setVisibility(infoOn ? View.VISIBLE : View.GONE);
 
         // tombol kecil untuk memunculkan bar lagi
         showBarBtn = new TextView(this);
@@ -307,6 +338,8 @@ public class MainActivity extends Activity {
         if (group >= groups) group = 0;
         groupLabel.setText("Grup " + (group + 1) + "/" + groups);
         gridBtn.setText("▦ " + perScreen + " per layar");
+        if (infoBtn != null) infoBtn.setText("ℹ Info: " + (infoOn ? "Nyala" : "Mati"));
+        if (azanBtn != null) azanBtn.setText("🕌 Azan: " + (azanOn ? "Nyala" : "Mati"));
     }
 
     // ------------------------------------------------------------------ grid logic
@@ -607,6 +640,188 @@ public class MainActivity extends Activity {
         }
     };
 
+    // ------------------------------------------------------------------ pita info
+
+    /** Jembatan dari info.html ke aplikasi. */
+    class InfoBridge {
+        @JavascriptInterface
+        public void setHeight(final int cssPx) {
+            runOnUiThread(() -> {
+                int hgt = dp(Math.max(30, Math.min(cssPx, 160)));
+                ViewGroup.LayoutParams lp = info.getLayoutParams();
+                if (lp != null && lp.height != hgt) {
+                    lp.height = hgt;
+                    info.setLayoutParams(lp);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void azan(final String nama) {
+            runOnUiThread(() -> {
+                if (azanOn) startAzan(nama);
+            });
+        }
+    }
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    WebView buildInfo() {
+        WebView w = newWeb(false);
+        w.setBackgroundColor(0xFF06222E);
+        w.addJavascriptInterface(new InfoBridge(), "Android");
+        w.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                return openExternal(r.getUrl());
+            }
+
+            @SuppressWarnings("deprecation")
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                return openExternal(Uri.parse(url));
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                return true;
+            }
+        });
+        try {
+            java.io.InputStream in = getAssets().open("info.html");
+            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            in.close();
+            w.loadDataWithBaseURL(INFO_BASE, out.toString("UTF-8"), "text/html", "UTF-8", null);
+        } catch (Exception e) {
+            w.loadData("Info tidak tersedia", "text/plain", "UTF-8");
+        }
+        return w;
+    }
+
+    /** Link berita dibuka di browser HP, bukan di dalam pita. */
+    boolean openExternal(Uri u) {
+        try {
+            if ("http".equals(u.getScheme()) || "https".equals(u.getScheme())) {
+                startActivity(new Intent(Intent.ACTION_VIEW, u));
+            }
+        } catch (Exception ignored) {
+        }
+        return true;
+    }
+
+    void setInfo(boolean on) {
+        infoOn = on;
+        prefs.edit().putBoolean("info", on).apply();
+        info.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (on) info.onResume();
+        else info.onPause();
+        updateLabels();
+    }
+
+    // ------------------------------------------------------------------ azan
+
+    static final String JS_AZAN = "(function(){if(window.__byaAz)return;window.__byaAz=1;"
+            + "setInterval(function(){var v=document.querySelector('video');if(!v)return;"
+            + "try{if(v.muted)v.muted=false;if(v.volume<1)v.volume=1;if(v.paused&&!v.ended)v.play().catch(function(){})}catch(e){}"
+            + "if(v.ended&&v.duration>60){try{AzanBridge.selesai()}catch(e){}}},1500);})();";
+
+    class AzanBridge {
+        @JavascriptInterface
+        public void selesai() {
+            runOnUiThread(() -> stopAzan());
+        }
+    }
+
+    /** Memutar video azan di kotak kamera pertama, seperti versi web. */
+    @SuppressLint("AddJavascriptInterface")
+    void startAzan(String nama) {
+        stopAzan();
+        if (focused != null) unfocus();
+        if (tiles.isEmpty() || tiles.get(0).getVisibility() != View.VISIBLE) {
+            Toast.makeText(this, "🕌 Waktu " + nama, Toast.LENGTH_LONG).show();
+            return;
+        }
+        Tile host = tiles.get(0);
+
+        azanBox = new FrameLayout(this);
+        azanBox.setBackgroundColor(Color.BLACK);
+        GradientDrawable border = new GradientDrawable();
+        border.setColor(Color.BLACK);
+        border.setStroke(dp(3), 0xFF18A36B);
+        azanBox.setBackground(border);
+        azanBox.setPadding(dp(3), dp(3), dp(3), dp(3));
+        azanBox.setClickable(true);
+
+        azanWeb = newWeb(false);
+        azanWeb.addJavascriptInterface(new AzanBridge(), "AzanBridge");
+        azanWeb.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                return !allowedUrl(r.getUrl());
+            }
+
+            @SuppressWarnings("deprecation")
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                return !allowedUrl(Uri.parse(url));
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                v.evaluateJavascript(JS_FIT, null);
+                v.evaluateJavascript(JS_AZAN, null);
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                h.post(() -> stopAzan());
+                return true;
+            }
+        });
+        azanBox.addView(azanWeb, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setBackgroundColor(0x99000000);
+        head.setPadding(dp(8), dp(2), dp(2), dp(2));
+        azanTitle = new TextView(this);
+        azanTitle.setText("🕌 Azan " + nama);
+        azanTitle.setTextColor(Color.WHITE);
+        azanTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        azanTitle.setTextSize(13);
+        head.addView(azanTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+        head.addView(btn("✕", v -> stopAzan()));
+        azanBox.addView(head, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+
+        host.addView(azanBox, new FrameLayout.LayoutParams(-1, -1));
+        azanWeb.loadUrl("https://m.youtube.com/watch?v=" + AZAN_VIDEO);
+        h.removeCallbacks(azanTimeout);
+        h.postDelayed(azanTimeout, 10 * 60 * 1000); // pengaman: tutup paling lama 10 menit
+    }
+
+    final Runnable azanTimeout = this::stopAzan;
+
+    void stopAzan() {
+        h.removeCallbacks(azanTimeout);
+        if (azanWeb != null) {
+            try {
+                azanWeb.stopLoading();
+                azanWeb.loadUrl("about:blank");
+                azanWeb.destroy();
+            } catch (Throwable ignored) {
+            }
+            azanWeb = null;
+        }
+        if (azanBox != null) {
+            ViewGroup p = (ViewGroup) azanBox.getParent();
+            if (p != null) p.removeView(azanBox);
+            azanBox = null;
+        }
+    }
+
     // ------------------------------------------------------------------ keys
 
     @Override
@@ -614,6 +829,10 @@ public class MainActivity extends Activity {
         if (gateShowing) {
             if (gateWeb.canGoBack()) gateWeb.goBack();
             else passGate();
+            return;
+        }
+        if (azanBox != null) {
+            stopAzan();
             return;
         }
         if (focused != null) {
