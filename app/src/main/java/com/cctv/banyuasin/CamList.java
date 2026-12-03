@@ -20,6 +20,10 @@ import java.util.regex.Pattern;
 final class CamList {
 
     static final String WEB_SRC = "https://raw.githubusercontent.com/cctvpalembang/cctv/main/index.html";
+    /** {nomor, url m3u8, nama}: kamera Palembang tambahan dari sumber lain. */
+    static final String[][] EXTRA_P = {
+            {"55", "https://mitradarat-vidstream.kemenhub.go.id/stream/AALGERBANGPINTUMASUKTERMINAL/index.m3u8", "Terminal Alang-Alang Lebar"},
+    };
     static final String BYA_BASE = "https://cctv.banyuasinkab.go.id/stream/";
 
     static final class Cam {
@@ -101,6 +105,23 @@ final class CamList {
                         : "https://stream.palembang.go.id/cam" + i + "/main_stream.m3u8";
                 String nm = lokasi.containsKey(i) ? lokasi.get(i) : "";
                 out.add(new Cam('P', i, nm, url));
+            }
+        }
+
+        // Kamera tambahan bawaan aplikasi (dipakai bila belum ada di versi web, tidak dobel bila sudah ada)
+        if (lb != null) {
+            Set<Integer> used = new LinkedHashSet<>();
+            Set<String> urls = new LinkedHashSet<>();
+            for (Cam c : out) {
+                used.add(c.no);
+                urls.add(c.url.replaceAll("\\?.*$", ""));
+            }
+            for (String[] x : EXTRA_P) {
+                if (urls.contains(x[1].replaceAll("\\?.*$", ""))) continue;
+                int no = Integer.parseInt(x[0]);
+                while (used.contains(no)) no++;
+                used.add(no);
+                out.add(new Cam('P', no, x[2], x[1]));
             }
         }
 
