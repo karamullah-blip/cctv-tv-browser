@@ -314,7 +314,7 @@ public class MainActivity extends Activity {
         e.setHintTextColor(0xFF607D8B);
         e.setInputType(password
                 ? android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-                : android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_AUTO_CORRECT);
+                : android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         e.setImeOptions(password ? android.view.inputmethod.EditorInfo.IME_ACTION_DONE : android.view.inputmethod.EditorInfo.IME_ACTION_NEXT);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(0xFF0D1117);
