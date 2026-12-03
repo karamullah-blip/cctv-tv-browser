@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
 
 
     static final int[] GRID_OPTS = {1, 2, 4, 6, 8, 9};
+    static final int[] EDGE_OPTS = {0, 2, 3, 4, 5, 6, 8};
     static final int[] TOUR_OPTS = {0, 10, 20, 30, 60};
     static final String[] REGIONS = {"all", "B", "P"};
     static final double VIDEO_ASPECT = 1.22;
@@ -103,7 +104,8 @@ public class MainActivity extends Activity {
     boolean probing;
     int listGen;
     String playerHtml = "";
-    Button regionBtn, tourBtn;
+    Button regionBtn, tourBtn, edgeBtn;
+    int edgePct;
     TextView emptyText, tourLabel;
     View tourProg;
 
@@ -148,6 +150,15 @@ public class MainActivity extends Activity {
         region = prefs.getString("region", "all");
         if (indexOf(REGIONS, region) < 0) region = "all";
         tourSec = prefs.getInt("tourSec", 0);
+        // TV sering memotong tepi gambar (overscan): beri jarak aman otomatis di TV
+        boolean tv = false;
+        try {
+            android.app.UiModeManager um = (android.app.UiModeManager) getSystemService(UI_MODE_SERVICE);
+            tv = um != null && um.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
+        } catch (Throwable ignored) {
+        }
+        if (!tv) tv = getPackageManager().hasSystemFeature("android.software.leanback");
+        edgePct = prefs.getInt("edgePct", tv ? 4 : 0);
         playerHtml = readAsset("player.html");
         // daftar kamera: salinan terakhir dari web, atau salinan bawaan aplikasi
         all = CamList.parse(prefs.getString("webSrc", null));
@@ -279,6 +290,13 @@ public class MainActivity extends Activity {
         });
         bar.addView(azanBtn);
         bar.addView(btn("▶ Uji azan", v -> startAzan("(uji)")));
+        edgeBtn = btn("", v -> {
+            edgePct = EDGE_OPTS[(indexOf(EDGE_OPTS, edgePct) + 1) % EDGE_OPTS.length];
+            prefs.edit().putInt("edgePct", edgePct).apply();
+            applyEdge();
+            Toast.makeText(this, "Jarak tepi layar " + edgePct + "%. Tekan lagi sampai semua tulisan terlihat utuh.", Toast.LENGTH_SHORT).show();
+        });
+        bar.addView(edgeBtn);
         bar.addView(btn("Verifikasi", v -> showGate("Verifikasi ulang Cloudflare…")));
         bar.addView(btn("⛶ Layar penuh", v -> setBarVisible(false)));
 
@@ -333,8 +351,24 @@ public class MainActivity extends Activity {
         root.addView(showBarBtn, sp);
 
         buildGate();
+        applyEdge();
         updateLabels();
         setBarVisible(prefs.getBoolean("bar", true));
+    }
+
+    /** Jarak aman di keempat sisi layar (persen dari lebar/tinggi layar) agar tidak terpotong overscan TV. */
+    void applyEdge() {
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        int px = Math.round(dm.widthPixels * edgePct / 100f);
+        int py = Math.round(dm.heightPixels * edgePct / 100f);
+        root.setPadding(px, py, px, py);
+        if (edgeBtn != null) edgeBtn.setText("▣ Tepi layar: " + edgePct + "%");
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (root != null) root.post(this::applyEdge);
     }
 
     Button btn(String text, View.OnClickListener l) {
