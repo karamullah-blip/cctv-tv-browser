@@ -63,7 +63,7 @@ public class MainActivity extends Activity {
 
     static final int[] GRID_OPTS = {1, 2, 4, 6, 8, 9};
     static final int[] EDGE_OPTS = {0, 2, 3, 4, 5, 6, 8};
-    static final int[] TOUR_OPTS = {0, 10, 20, 30, 60};
+    static final int[] TOUR_OPTS = {0, 10, 20, 30, 60, 120, 300};
     static final String[] REGIONS = {"all", "B", "P"};
     static final double VIDEO_ASPECT = 1.22;
 
@@ -179,6 +179,15 @@ public class MainActivity extends Activity {
         buildUi();
         setContentView(root);
 
+        if (loggedIn()) startApp();
+        else showLogin();
+    }
+
+    boolean started;
+
+    void startApp() {
+        if (started) return;
+        started = true;
         if (needsBya() && !hasClearance()) {
             showGate("Menyiapkan koneksi ke CCTV Banyuasin…");
         } else {
@@ -187,6 +196,142 @@ public class MainActivity extends Activity {
         refreshCams();
         h.postDelayed(watchdog, 3000);
         if (tourSec > 0) startTour();
+    }
+
+    String tourText() {
+        return tourSec < 60 ? tourSec + " dtk" : (tourSec / 60) + " mnt";
+    }
+
+    // ------------------------------------------------------------------ login
+
+    /** SHA-256 dari "cctv-bya:" + nama pengguna + ":" + kata sandi. Teks aslinya tidak disimpan di aplikasi. */
+    static final String LOGIN_HASH = "de4c5948507e1b336e5052d12e8433682370ead9ffcf9019a8d29d8536a207cd";
+    static final long REMEMBER_MS = 3L * 24 * 60 * 60 * 1000; // ingat 3 hari
+    FrameLayout loginBox;
+
+    static String sha256(String t) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] d = md.digest(t.getBytes("UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            for (byte x : d) sb.append(String.format("%02x", x & 0xff));
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    boolean loggedIn() {
+        long until = prefs.getLong("authUntil", 0);
+        long now = System.currentTimeMillis();
+        return LOGIN_HASH.equals(prefs.getString("authHash", "")) && now < until && until - now <= REMEMBER_MS;
+    }
+
+    void showLogin() {
+        loginBox = new FrameLayout(this);
+        loginBox.setBackgroundColor(0xFF0D1117);
+        loginBox.setClickable(true);
+
+        LinearLayout f = new LinearLayout(this);
+        f.setOrientation(LinearLayout.VERTICAL);
+        f.setPadding(dp(24), dp(20), dp(24), dp(20));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF161B22);
+        bg.setCornerRadius(dp(12));
+        f.setBackground(bg);
+
+        TextView t = new TextView(this);
+        t.setText("CCTV Banyuasin & Palembang");
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(20);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        f.addView(t);
+        TextView sub = new TextView(this);
+        sub.setText("Masuk untuk melanjutkan");
+        sub.setTextColor(0xFF90A4AE);
+        sub.setPadding(0, dp(2), 0, dp(14));
+        f.addView(sub);
+
+        final android.widget.EditText user = field("Nama pengguna", false);
+        final android.widget.EditText pass = field("Kata sandi", true);
+        f.addView(user);
+        f.addView(pass);
+
+        final android.widget.CheckBox ingat = new android.widget.CheckBox(this);
+        ingat.setText("Ingat saya selama 3 hari");
+        ingat.setTextColor(0xFFCFD8DC);
+        ingat.setChecked(true);
+        f.addView(ingat);
+
+        final TextView err = new TextView(this);
+        err.setTextColor(0xFFFF6B6B);
+        err.setPadding(0, dp(4), 0, dp(4));
+        f.addView(err);
+
+        Button masuk = btn("Masuk", v -> {
+            String h1 = sha256("cctv-bya:" + user.getText().toString().trim() + ":" + pass.getText().toString());
+            if (LOGIN_HASH.equals(h1)) {
+                if (ingat.isChecked()) {
+                    prefs.edit().putString("authHash", h1).putLong("authUntil", System.currentTimeMillis() + REMEMBER_MS).apply();
+                } else {
+                    prefs.edit().remove("authHash").remove("authUntil").apply();
+                }
+                android.view.inputmethod.InputMethodManager im =
+                        (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (im != null) im.hideSoftInputFromWindow(pass.getWindowToken(), 0);
+                root.removeView(loginBox);
+                loginBox = null;
+                hideSystemUi();
+                startApp();
+            } else {
+                err.setText("Nama pengguna atau kata sandi salah.");
+                pass.setText("");
+                pass.requestFocus();
+            }
+        });
+        masuk.setLayoutParams(new LinearLayout.LayoutParams(-1, dp(44)));
+        f.addView(masuk);
+        pass.setOnEditorActionListener((v, a, e) -> {
+            masuk.performClick();
+            return true;
+        });
+
+        android.widget.ScrollView sc = new android.widget.ScrollView(this);
+        sc.setFillViewport(true);
+        FrameLayout center = new FrameLayout(this);
+        center.addView(f, new FrameLayout.LayoutParams(Math.min(dp(380), getResources().getDisplayMetrics().widthPixels - dp(32)), -2, Gravity.CENTER));
+        sc.addView(center, new FrameLayout.LayoutParams(-1, -1));
+        loginBox.addView(sc, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(loginBox, new FrameLayout.LayoutParams(-1, -1));
+        user.requestFocus();
+    }
+
+    android.widget.EditText field(String hint, boolean password) {
+        android.widget.EditText e = new android.widget.EditText(this);
+        e.setHint(hint);
+        e.setSingleLine(true);
+        e.setTextColor(Color.WHITE);
+        e.setHintTextColor(0xFF607D8B);
+        e.setInputType(password
+                ? android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                : android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_AUTO_CORRECT);
+        e.setImeOptions(password ? android.view.inputmethod.EditorInfo.IME_ACTION_DONE : android.view.inputmethod.EditorInfo.IME_ACTION_NEXT);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF0D1117);
+        bg.setStroke(dp(1), 0xFF30363D);
+        bg.setCornerRadius(dp(8));
+        e.setBackground(bg);
+        e.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, 0, 0, dp(10));
+        e.setLayoutParams(lp);
+        return e;
+    }
+
+    void logout() {
+        prefs.edit().remove("authHash").remove("authUntil").apply();
+        Toast.makeText(this, "Sudah keluar. Login diminta lagi saat aplikasi dibuka.", Toast.LENGTH_LONG).show();
+        finish();
     }
 
     @Override
@@ -298,6 +443,7 @@ public class MainActivity extends Activity {
         });
         bar.addView(edgeBtn);
         bar.addView(btn("Verifikasi", v -> showGate("Verifikasi ulang Cloudflare…")));
+        bar.addView(btn("⎋ Keluar akun", v -> logout()));
         bar.addView(btn("⛶ Layar penuh", v -> setBarVisible(false)));
 
         FrameLayout gridWrap = new FrameLayout(this);
@@ -414,7 +560,7 @@ public class MainActivity extends Activity {
         groupLabel.setText("Grup " + (group + 1) + "/" + groups);
         gridBtn.setText("▦ " + perScreen + " per layar");
         if (regionBtn != null) regionBtn.setText("📍 " + regionName());
-        if (tourBtn != null) tourBtn.setText(tourSec > 0 ? "■ Tur: " + tourSec + " dtk" : "▶ Mode tur");
+        if (tourBtn != null) tourBtn.setText(tourSec > 0 ? "■ Tur: " + tourText() : "▶ Mode tur");
         if (tourLabel != null) {
             tourLabel.setText("▶ TUR · " + regionName() + " · Grup " + (group + 1) + "/" + groups);
             tourLabel.setVisibility(tourSec > 0 ? View.VISIBLE : View.GONE);
@@ -579,7 +725,7 @@ public class MainActivity extends Activity {
         prefs.edit().putInt("tourSec", tourSec).apply();
         if (tourSec > 0) {
             startTour();
-            Toast.makeText(this, "Mode tur: grup kamera berganti tiap " + tourSec + " detik", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Mode tur: grup kamera berganti tiap " + tourText(), Toast.LENGTH_SHORT).show();
         } else stopTour();
         updateLabels();
     }
@@ -1010,6 +1156,7 @@ public class MainActivity extends Activity {
     /** Memutar video azan di kotak kamera pertama, seperti versi web. */
     @SuppressLint("AddJavascriptInterface")
     void startAzan(String nama) {
+        if (!started) return;
         stopAzan();
         if (focused != null) unfocus();
         if (tiles.isEmpty() || tiles.get(0).getVisibility() != View.VISIBLE) {
