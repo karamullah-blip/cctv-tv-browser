@@ -1,4 +1,4 @@
-# CCTV Banyuasin & Palembang (Android, multi-view)
+# CCTV SUMSEL (Android, multi-view: Banyuasin & Palembang)
 
 Aplikasi Android untuk menonton CCTV publik Kabupaten Banyuasin (cctv.banyuasinkab.go.id) dan Kota Palembang (stream.palembang.go.id) beberapa kamera sekaligus.
 

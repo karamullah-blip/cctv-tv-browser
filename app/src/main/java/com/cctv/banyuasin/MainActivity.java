@@ -241,7 +241,7 @@ public class MainActivity extends Activity {
         f.setBackground(bg);
 
         TextView t = new TextView(this);
-        t.setText("CCTV Banyuasin & Palembang");
+        t.setText("CCTV SUMSEL");
         t.setTextColor(Color.WHITE);
         t.setTextSize(20);
         t.setTypeface(Typeface.DEFAULT_BOLD);
@@ -404,7 +404,7 @@ public class MainActivity extends Activity {
         col.addView(hs, new LinearLayout.LayoutParams(-1, -2));
 
         TextView title = new TextView(this);
-        title.setText("CCTV Banyuasin");
+        title.setText("CCTV SUMSEL");
         title.setTextColor(Color.WHITE);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextSize(15);
@@ -1142,9 +1142,15 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ azan
 
     static final String JS_AZAN = "(function(){if(window.__byaAz)return;window.__byaAz=1;"
-            + "setInterval(function(){var v=document.querySelector('video');if(!v)return;"
-            + "try{if(v.muted)v.muted=false;if(v.volume<1)v.volume=1;if(v.paused&&!v.ended)v.play().catch(function(){})}catch(e){}"
-            + "if(v.ended&&v.duration>60){try{AzanBridge.selesai()}catch(e){}}},1500);})();";
+            + "var maxT=0,done=false;function fin(){if(done)return;done=true;try{AzanBridge.selesai()}catch(e){}}"
+            + "setInterval(function(){if(done)return;var v=document.querySelector('video');if(!v)return;"
+            + "try{v.loop=false;v.removeAttribute('loop')}catch(e){}"
+            // selesai: video habis, atau video kembali ke awal (diulang / lanjut ke video lain)
+            + "if(v.ended&&maxT>60){fin();return}"
+            + "if(maxT>60&&v.currentTime<maxT-20){fin();return}"
+            + "if(v.currentTime>maxT)maxT=v.currentTime;"
+            + "try{if(v.muted)v.muted=false;if(v.volume<1)v.volume=1;if(v.paused&&!v.ended&&maxT<1)v.play().catch(function(){})}catch(e){}"
+            + "},1000);})();";
 
     class AzanBridge {
         @JavascriptInterface
@@ -1219,7 +1225,7 @@ public class MainActivity extends Activity {
         host.addView(azanBox, new FrameLayout.LayoutParams(-1, -1));
         azanWeb.loadUrl("https://m.youtube.com/watch?v=" + AZAN_VIDEO);
         h.removeCallbacks(azanTimeout);
-        h.postDelayed(azanTimeout, 10 * 60 * 1000); // pengaman: tutup paling lama 10 menit
+        h.postDelayed(azanTimeout, 3 * 60 * 1000 + 15000); // azan diputar sekali, paling lama ±3 menit
     }
 
     final Runnable azanTimeout = this::stopAzan;

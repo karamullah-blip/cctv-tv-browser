@@ -39,7 +39,7 @@ jobs:
         with:
           tag_name: banyuasin-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: CCTV Banyuasin multi-view build ${{ github.run_number }}
+          name: CCTV SUMSEL build ${{ github.run_number }}
           body: |
             Aplikasi Android CCTV Kabupaten Banyuasin dengan tampilan banyak kamera sekaligus (1/2/4/6/9 per layar).
             Unduh **CctvBanyuasin.apk** di bawah, lalu pasang di HP / tablet / Android TV.
