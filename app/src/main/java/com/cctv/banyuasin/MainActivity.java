@@ -91,6 +91,17 @@ public class MainActivity extends Activity {
             + "if(best.tagName==='VIDEO'){try{best.controls=false;if(best.paused)best.play().catch(function(){})}catch(x){}}}"
             + "fit();setInterval(fit,1500);})();";
 
+    /** Tiap 5 detik mengecilkan gambar kamera ke 64x36 dan menghitung porsi piksel yang gelap. */
+    static final String JS_DARK = "(function(){if(window.__byaDark)return;window.__byaDark=1;"
+            + "var c=document.createElement('canvas');c.width=64;c.height=36;var x=c.getContext('2d');"
+            + "setInterval(function(){try{var best=null,ba=0,els=document.querySelectorAll('video,img,canvas');"
+            + "for(var i=0;i<els.length;i++){var e=els[i];if(e===c)continue;"
+            + "if(e.tagName==='VIDEO'&&(e.readyState<2||e.paused))continue;"
+            + "var w=e.videoWidth||e.naturalWidth||e.width||0,h=e.videoHeight||e.naturalHeight||e.height||0;if(w*h>ba){ba=w*h;best=e}}"
+            + "if(!best||ba<5000)return;x.drawImage(best,0,0,64,36);var d=x.getImageData(0,0,64,36).data,dk=0;"
+            + "for(var j=0;j<d.length;j+=4){if(d[j]*.3+d[j+1]*.59+d[j+2]*.11<32)dk++}"
+            + "TileBridge.frame(__ID__,dk/(d.length/4))}catch(e){}},5000)})();";
+
     final Handler h = new Handler(Looper.getMainLooper());
     SharedPreferences prefs;
     String ua;
@@ -104,7 +115,11 @@ public class MainActivity extends Activity {
     boolean probing;
     int listGen;
     String playerHtml = "";
-    Button regionBtn, tourBtn, edgeBtn;
+    Button regionBtn, tourBtn, edgeBtn, darkBtn;
+    boolean hideDark = true;
+    /** id kamera -> sampai kapan disembunyikan karena gambarnya hitam (dicek ulang setelah itu). */
+    final java.util.Map<String, Long> darkUntil = new java.util.HashMap<>();
+    static final long DARK_HIDE_MS = 10 * 60 * 1000L;
     int edgePct;
     TextView emptyText, tourLabel;
     View tourProg;
@@ -150,6 +165,7 @@ public class MainActivity extends Activity {
         region = prefs.getString("region", "all");
         if (indexOf(REGIONS, region) < 0) region = "all";
         tourSec = prefs.getInt("tourSec", 0);
+        hideDark = prefs.getBoolean("hideDark", true);
         // TV sering memotong tepi gambar (overscan): beri jarak aman otomatis di TV
         boolean tv = false;
         try {
@@ -520,6 +536,14 @@ public class MainActivity extends Activity {
             updateLabels();
         });
         bar.addView(azanBtn);
+        darkBtn = btn("", v -> {
+            hideDark = !hideDark;
+            prefs.edit().putBoolean("hideDark", hideDark).apply();
+            if (!hideDark) darkUntil.clear();
+            updateLabels();
+            showGroup(false);
+        });
+        bar.addView(darkBtn);
         bar.addView(btn("▶ Uji azan", v -> startAzan("(uji)")));
         edgeBtn = btn("", v -> {
             edgePct = EDGE_OPTS[(indexOf(EDGE_OPTS, edgePct) + 1) % EDGE_OPTS.length];
@@ -654,6 +678,7 @@ public class MainActivity extends Activity {
             tourLabel.setVisibility(tourSec > 0 ? View.VISIBLE : View.GONE);
         }
         if (infoBtn != null) infoBtn.setText("ℹ Info: " + (infoOn ? "Nyala" : "Mati"));
+        if (darkBtn != null) darkBtn.setText("◼ Sembunyikan kamera hitam: " + (hideDark ? "Nyala" : "Mati"));
         if (azanBtn != null) azanBtn.setText("🕌 Azan: " + (azanOn ? "Nyala" : "Mati"));
     }
 
@@ -670,7 +695,13 @@ public class MainActivity extends Activity {
     /** Kamera yang tampil: sesuai wilayah, tidak dimatikan, dan (untuk Palembang) sedang online seperti di web. */
     List<CamList.Cam> active() {
         List<CamList.Cam> a = new ArrayList<>();
-        for (CamList.Cam c : all) if (inRegion(c) && !disabled.contains(c.id) && c.status == 1) a.add(c);
+        long now = System.currentTimeMillis();
+        for (CamList.Cam c : all) {
+            if (!inRegion(c) || disabled.contains(c.id) || c.status != 1) continue;
+            Long du = darkUntil.get(c.id);
+            if (hideDark && du != null && du > now) continue; // gambar hitam/kosong: disembunyikan sementara
+            a.add(c);
+        }
         return a;
     }
 
@@ -1405,6 +1436,29 @@ public class MainActivity extends Activity {
         CamList.Cam cam;
         CamList.Cam pending;
         long challengeSince;
+        int darkCount;
+
+        /** Laporan kecerahan dari halaman kamera. */
+        class TileBridge {
+            @JavascriptInterface
+            public void frame(final String id, final double darkRatio) {
+                runOnUiThread(() -> onFrame(id, darkRatio));
+            }
+        }
+
+        void onFrame(String id, double darkRatio) {
+            if (cam == null || !cam.id.equals(id) || !hideDark || getVisibility() != View.VISIBLE) return;
+            if (darkRatio >= 0.93) darkCount++;
+            else darkCount = 0;
+            // hitam terus sekitar 15 detik: sembunyikan kamera ini 10 menit, lalu dicoba lagi
+            if (darkCount >= 3) {
+                darkCount = 0;
+                darkUntil.put(cam.id, System.currentTimeMillis() + DARK_HIDE_MS);
+                Toast.makeText(getContext(), cam.label() + " disembunyikan sementara (gambar hitam)", Toast.LENGTH_SHORT).show();
+                if (focused == this) unfocus();
+                showGroup(false);
+            }
+        }
 
         Tile(Context c) {
             super(c);
@@ -1474,8 +1528,10 @@ public class MainActivity extends Activity {
             addView(touch, new LayoutParams(-1, -1));
         }
 
+        @SuppressLint("AddJavascriptInterface")
         WebView makeWeb() {
             WebView w = newWeb(false);
+            w.addJavascriptInterface(new TileBridge(), "TileBridge");
             w.setWebViewClient(new WebViewClient() {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
@@ -1498,6 +1554,7 @@ public class MainActivity extends Activity {
                 public void onPageFinished(WebView v, String url) {
                     if (url == null || url.startsWith("about:")) return;
                     if (cam != null && cam.reg == 'B') v.evaluateJavascript(JS_FIT, null);
+                    if (cam != null) v.evaluateJavascript(JS_DARK.replace("__ID__", jsString(cam.id)), null);
                     status.setVisibility(View.GONE);
                 }
 
@@ -1540,6 +1597,7 @@ public class MainActivity extends Activity {
             pending = null;
             cam = c;
             challengeSince = 0;
+            darkCount = 0;
             label.setText(c.label());
             status.setText("Memuat " + c.shortName() + "…");
             status.setVisibility(View.VISIBLE);

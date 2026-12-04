@@ -17,6 +17,7 @@ Aplikasi Android untuk menonton CCTV publik Kabupaten Banyuasin (cctv.banyuasink
 - **Azan otomatis**: saat masuk waktu sholat (Palembang), kotak kamera pertama memutar video azan. Tombol **🕌 Azan** untuk menyalakan/mematikan, **▶ Uji azan** untuk mencoba.
 - **▣ Tepi layar**: jarak aman 0–8% di keempat sisi supaya tulisan tidak terpotong di TV (overscan). Di TV otomatis 4%.
 - **📷 Foto ke WA / 🎥 Video 6 dtk ke WA**: tangkap tampilan multi-view (lewat izin rekam layar Android) lalu langsung dibagikan ke WhatsApp.
+- **◼ Sembunyikan kamera hitam**: kamera yang gambarnya hitam/kosong sekitar 15 detik disembunyikan 10 menit, lalu dicoba lagi.
 - Bisa dipakai bersama mode layar terpisah (split screen) Android.
 
 ## Build
