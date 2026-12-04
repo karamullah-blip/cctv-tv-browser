@@ -328,6 +328,92 @@ public class MainActivity extends Activity {
         return e;
     }
 
+    // ------------------------------------------------------------------ foto / video ke WhatsApp
+
+    static final int REQ_CAPTURE = 901;
+    static final int VIDEO_SECONDS = 6;
+    boolean captureVideo, capturing, barWasVisible;
+
+    /** Android meminta izin "rekam layar" setiap kali; setelah diizinkan, layar multi-view ditangkap apa adanya. */
+    void requestCapture(boolean video) {
+        if (capturing) return;
+        captureVideo = video;
+        try {
+            android.media.projection.MediaProjectionManager mpm =
+                    (android.media.projection.MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+            startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE);
+        } catch (Throwable e) {
+            Toast.makeText(this, "Perangkat ini tidak mendukung rekam layar.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_CAPTURE) return;
+        if (res != RESULT_OK || data == null) {
+            Toast.makeText(this, "Izin rekam layar dibatalkan.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        capturing = true;
+        // sembunyikan menu supaya hasil hanya berisi kamera + pita info
+        View barHolder = (View) bar.getParent();
+        barWasVisible = barHolder.getVisibility() == View.VISIBLE;
+        barHolder.setVisibility(View.GONE);
+        showBarBtn.setVisibility(View.GONE);
+        CaptureService.callback = (f, video, err) -> {
+            capturing = false;
+            ((View) bar.getParent()).setVisibility(barWasVisible ? View.VISIBLE : View.GONE);
+            showBarBtn.setVisibility(barWasVisible ? View.GONE : View.VISIBLE);
+            if (err != null || f == null) {
+                Toast.makeText(this, err != null ? err : "Gagal menangkap layar.", Toast.LENGTH_LONG).show();
+            } else {
+                shareFile(f, video);
+            }
+        };
+        Intent si = new Intent(this, CaptureService.class)
+                .putExtra(CaptureService.EXTRA_CODE, res)
+                .putExtra(CaptureService.EXTRA_DATA, data)
+                .putExtra(CaptureService.EXTRA_VIDEO, captureVideo)
+                .putExtra(CaptureService.EXTRA_SECONDS, VIDEO_SECONDS);
+        try {
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(si);
+            else startService(si);
+        } catch (Throwable e) {
+            CaptureService.callback.onCaptured(null, captureVideo, "Gagal memulai rekam layar: " + e.getMessage());
+        }
+    }
+
+    String caption() {
+        int n = active().size();
+        int groups = Math.max(1, (int) Math.ceil(n / (double) perScreen));
+        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("EEEE, d MMMM yyyy HH.mm", new java.util.Locale("id", "ID"));
+        df.setTimeZone(java.util.TimeZone.getTimeZone("Asia/Jakarta"));
+        return "CCTV SUMSEL · " + regionName() + " · Grup " + (group + 1) + "/" + groups + " · " + df.format(new java.util.Date()) + " WIB";
+    }
+
+    void shareFile(java.io.File f, boolean video) {
+        try {
+            Uri u = androidx.core.content.FileProvider.getUriForFile(this, getPackageName() + ".files", f);
+            Intent s = new Intent(Intent.ACTION_SEND);
+            s.setType(video ? "video/mp4" : "image/jpeg");
+            s.putExtra(Intent.EXTRA_STREAM, u);
+            s.putExtra(Intent.EXTRA_TEXT, caption());
+            s.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            for (String pkg : new String[]{"com.whatsapp", "com.whatsapp.w4b"}) {
+                Intent t = new Intent(s).setPackage(pkg);
+                if (t.resolveActivity(getPackageManager()) != null) {
+                    startActivity(t);
+                    return;
+                }
+            }
+            // WhatsApp tidak ada (mis. di TV): pilih aplikasi lain
+            startActivity(Intent.createChooser(s, "Bagikan " + (video ? "video" : "foto")));
+        } catch (Throwable e) {
+            Toast.makeText(this, "Gagal membagikan: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
     void logout() {
         prefs.edit().remove("authHash").remove("authUntil").apply();
         Toast.makeText(this, "Sudah keluar. Login diminta lagi saat aplikasi dibuka.", Toast.LENGTH_LONG).show();
@@ -443,6 +529,8 @@ public class MainActivity extends Activity {
         });
         bar.addView(edgeBtn);
         bar.addView(btn("Verifikasi", v -> showGate("Verifikasi ulang Cloudflare…")));
+        bar.addView(btn("📷 Foto ke WA", v -> requestCapture(false)));
+        bar.addView(btn("🎥 Video 6 dtk ke WA", v -> requestCapture(true)));
         bar.addView(btn("⎋ Keluar akun", v -> logout()));
         bar.addView(btn("⛶ Layar penuh", v -> setBarVisible(false)));
 
