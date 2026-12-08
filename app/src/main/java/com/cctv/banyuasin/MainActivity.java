@@ -64,7 +64,7 @@ public class MainActivity extends Activity {
     static final int[] GRID_OPTS = {1, 2, 4, 6, 8, 9};
     static final int[] EDGE_OPTS = {0, 2, 3, 4, 5, 6, 8};
     static final int[] TOUR_OPTS = {0, 10, 20, 30, 60, 120, 300};
-    static final String[] REGIONS = {"all", "B", "P"};
+    static final String[] REGIONS = {"all", "B", "P", "T"};
     static final double VIDEO_ASPECT = 1.22;
 
     /** true bila halaman yang terbuka adalah halaman cek Cloudflare. */
@@ -685,7 +685,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ grid logic
 
     String regionName() {
-        return "B".equals(region) ? "Kab. Banyuasin" : "P".equals(region) ? "Kota Palembang" : "Semua wilayah";
+        return "B".equals(region) ? "Kab. Banyuasin" : "P".equals(region) ? "Kota Palembang" : "T".equals(region) ? "Jalan Tol" : "Semua wilayah";
     }
 
     boolean inRegion(CamList.Cam c) {
@@ -706,7 +706,7 @@ public class MainActivity extends Activity {
     }
 
     boolean needsBya() {
-        if ("P".equals(region)) return false;
+        if ("P".equals(region) || "T".equals(region)) return false;
         for (CamList.Cam c : all) if (c.reg == 'B' && !disabled.contains(c.id)) return true;
         return false;
     }
@@ -750,7 +750,7 @@ public class MainActivity extends Activity {
         }
         if (act.isEmpty()) {
             boolean waitP = false;
-            for (CamList.Cam c : all) if (inRegion(c) && c.reg == 'P' && c.status == 0) waitP = true;
+            for (CamList.Cam c : all) if (inRegion(c) && c.reg != 'B' && c.status == 0) waitP = true;
             emptyText.setText(waitP || probing ? "Memeriksa kamera Kota Palembang yang sedang online…"
                     : "Tidak ada kamera yang bisa ditampilkan.\nCoba ganti wilayah, tekan ⟳ Muat ulang, atau buka Pilih kamera.");
             emptyText.setVisibility(View.VISIBLE);
@@ -799,7 +799,7 @@ public class MainActivity extends Activity {
                     // pertahankan status online yang sudah diketahui
                     java.util.Map<String, Integer> st = new java.util.HashMap<>();
                     for (CamList.Cam c : all) st.put(c.id, c.status);
-                    for (CamList.Cam c : fresh) if (c.reg == 'P' && st.containsKey(c.id)) c.status = st.get(c.id);
+                    for (CamList.Cam c : fresh) if (c.reg != 'B' && st.containsKey(c.id)) c.status = st.get(c.id);
                     runOnUiThread(() -> {
                         all = fresh;
                         updateLabels();
@@ -810,7 +810,7 @@ public class MainActivity extends Activity {
             }
             final List<CamList.Cam> list = all;
             final java.util.concurrent.ConcurrentLinkedQueue<CamList.Cam> q = new java.util.concurrent.ConcurrentLinkedQueue<>();
-            for (CamList.Cam c : list) if (c.reg == 'P') q.add(c);
+            for (CamList.Cam c : list) if (c.reg != 'B') q.add(c);
             Thread[] ws = new Thread[8];
             for (int i = 0; i < ws.length; i++) {
                 ws[i] = new Thread(() -> {
@@ -829,9 +829,9 @@ public class MainActivity extends Activity {
                 probing = false;
                 if (gen != listGen || isFinishing()) return;
                 int on = 0, off = 0;
-                for (CamList.Cam c : all) if (c.reg == 'P') { if (c.status == 1) on++; else off++; }
+                for (CamList.Cam c : all) if (c.reg != 'B') { if (c.status == 1) on++; else off++; }
                 if (!"B".equals(region) && on + off > 0)
-                    Toast.makeText(this, "Kota Palembang: " + on + " kamera online, " + off + " offline", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Palembang & tol: " + on + " kamera online, " + off + " offline", Toast.LENGTH_SHORT).show();
                 if (!gateShowing) showGroup(false);
             });
         }).start();

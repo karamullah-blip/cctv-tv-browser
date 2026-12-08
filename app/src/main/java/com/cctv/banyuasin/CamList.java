@@ -44,7 +44,7 @@ final class CamList {
         }
 
         String region() {
-            return reg == 'P' ? "Palembang" : "Banyuasin";
+            return reg == 'P' ? "Palembang" : reg == 'T' ? "Jalan Tol" : "Banyuasin";
         }
 
         String label() {
@@ -92,6 +92,8 @@ final class CamList {
         }
         List<Integer> sembunyi = ints(block(html, "const SEMBUNYI=\\[([^\\]]*)\\]"));
         List<Integer> urutan = ints(block(html, "const URUTAN=\\[([^\\]]*)\\]"));
+        // cluster "Jalan Tol" di web: kamera ini dipisah dari Kota Palembang dan diurutkan sesuai TOL
+        List<Integer> tol = ints(block(html, "const TOL=\\[([^\\]]*)\\]"));
 
         int n = 50;
         for (int k : tambahan.keySet()) n = Math.max(n, k);
@@ -100,12 +102,21 @@ final class CamList {
         for (int i = 1; i <= n; i++) ord.add(i);
         ord.removeAll(sembunyi);
         if (lb != null) {
+            List<Cam> tolCams = new ArrayList<>();
+            for (int t : tol) {
+                if (t < 1 || t > n || sembunyi.contains(t)) continue;
+                String url = tambahan.containsKey(t) ? tambahan.get(t)
+                        : "https://stream.palembang.go.id/cam" + t + "/main_stream.m3u8";
+                tolCams.add(new Cam('T', t, lokasi.containsKey(t) ? lokasi.get(t) : "", url));
+            }
+            ord.removeAll(tol);
             for (int i : ord) {
                 String url = tambahan.containsKey(i) ? tambahan.get(i)
                         : "https://stream.palembang.go.id/cam" + i + "/main_stream.m3u8";
                 String nm = lokasi.containsKey(i) ? lokasi.get(i) : "";
                 out.add(new Cam('P', i, nm, url));
             }
+            out.addAll(tolCams);
         }
 
         // Kamera tambahan bawaan aplikasi (dipakai bila belum ada di versi web, tidak dobel bila sudah ada)

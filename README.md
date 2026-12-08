@@ -4,7 +4,7 @@ Aplikasi Android untuk menonton CCTV publik Kabupaten Banyuasin (cctv.banyuasink
 
 ## Fitur
 - **Lolos cek Cloudflare di awal**: saat pertama dibuka muncul layar Verifikasi. Selesaikan cek Cloudflare sekali (biasanya otomatis, kadang ketuk kotak centang). Cookie-nya dipakai bersama oleh semua kamera, jadi grid langsung jalan. Bila cookie kedaluwarsa, layar Verifikasi muncul lagi otomatis.
-- **Pilihan wilayah**: 📍 Semua wilayah / Kab. Banyuasin / Kota Palembang.
+- **Pilihan wilayah**: 📍 Semua wilayah / Kab. Banyuasin / Kota Palembang / Jalan Tol (cluster tol mengikuti konstanta TOL di web).
 - **Kamera Palembang mengikuti versi web**: daftar, nama lokasi, urutan, kamera tersembunyi, dan stream tambahan dibaca dari `index.html` di repo cctvpalembang/cctv. Hanya kamera yang online yang ditampilkan, sama seperti web.
 - **Login** saat aplikasi dibuka (kata sandi disimpan sebagai hash SHA-256), dengan pilihan "Ingat saya" selama 3 hari. Tombol **⎋ Keluar akun** untuk keluar.
 - **Mode tur**: grup kamera berganti otomatis tiap 10/20/30/60 detik, 2 menit, atau 5 menit.
