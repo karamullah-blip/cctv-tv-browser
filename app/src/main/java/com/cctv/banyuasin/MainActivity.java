@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
     static final String BASE = "https://cctv.banyuasinkab.go.id";
 
 
-    static final int[] GRID_OPTS = {1, 2, 4, 6, 8, 9};
+    static final int[] GRID_OPTS = {1, 2, 4, 6, 8, 9, 10};
     static final int[] EDGE_OPTS = {0, 2, 3, 4, 5, 6, 8};
     static final int[] TOUR_OPTS = {0, 10, 20, 30, 60, 120, 300};
     static final String[] REGIONS = {"all", "B", "P", "T"};

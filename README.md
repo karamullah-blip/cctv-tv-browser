@@ -8,7 +8,7 @@ Aplikasi Android untuk menonton CCTV publik Kabupaten Banyuasin (cctv.banyuasink
 - **Kamera Palembang mengikuti versi web**: daftar, nama lokasi, urutan, kamera tersembunyi, dan stream tambahan dibaca dari `index.html` di repo cctvpalembang/cctv. Hanya kamera yang online yang ditampilkan, sama seperti web.
 - **Login** saat aplikasi dibuka (kata sandi disimpan sebagai hash SHA-256), dengan pilihan "Ingat saya" selama 3 hari. Tombol **⎋ Keluar akun** untuk keluar.
 - **Mode tur**: grup kamera berganti otomatis tiap 10/20/30/60 detik, 2 menit, atau 5 menit.
-- **Multi-view**: 1, 2, 4, 6, 8, atau 9 kamera per layar. Susunan grid menyesuaikan HP tegak/mendatar, tablet, dan TV.
+- **Multi-view**: 1, 2, 4, 6, 8, 9, atau 10 kamera per layar. Susunan grid menyesuaikan HP tegak/mendatar, tablet, dan TV.
 - **Grup kamera**: tombol ◀ ▶ atau geser kiri/kanan untuk grup berikutnya. Remote TV: CH+/CH−.
 - **Ketuk kamera** untuk memperbesar, ketuk lagi / Back untuk kembali ke grid. **Tekan lama** untuk memuat ulang kamera itu.
 - **Pilih kamera**: pilih kamera mana saja yang ikut ditampilkan.
