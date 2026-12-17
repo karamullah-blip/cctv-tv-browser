@@ -32,6 +32,9 @@ final class CamList {
         final int no;
         final String name;
         final String url;     // m3u8 (Palembang) atau halaman stream (Banyuasin)
+        /** Halaman pemutar go2rtc (stream.html) bila sumbernya server go2rtc; dipakai langsung karena
+         *  pemutar bawaannya memilih cara terbaik (MSE/WebRTC/HLS) untuk video H.265. */
+        final String page;
         volatile int status;  // 0 belum dicek, 1 online, -1 offline
 
         Cam(char reg, int no, String name, String url) {
@@ -40,6 +43,8 @@ final class CamList {
             this.id = String.valueOf(reg) + no;
             this.name = name == null ? "" : name;
             this.url = url;
+            java.util.regex.Matcher g = Pattern.compile("^(https?://[^/]+)/api/stream\\.m3u8\\?src=([^&]+)").matcher(url == null ? "" : url);
+            this.page = g.find() ? g.group(1) + "/stream.html?src=" + g.group(2) : null;
             this.status = reg == 'B' ? 1 : 0;
         }
 
@@ -171,7 +176,8 @@ final class CamList {
     /** Sama seperti web: kamera dianggap online bila playlist .m3u8 bisa diambil dan berisi #EXTM3U. */
     static void probe(Cam cam) {
         try {
-            String t = httpGet(cam.url, 7000, 64 * 1024);
+            // server go2rtc butuh waktu menyalakan stream pada permintaan pertama
+            String t = httpGet(cam.url, cam.page != null ? 20000 : 7000, 64 * 1024);
             cam.status = t.contains("#EXTM3U") ? 1 : -1;
         } catch (Throwable e) {
             cam.status = -1;

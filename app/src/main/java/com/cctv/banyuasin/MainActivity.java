@@ -1557,7 +1557,7 @@ public class MainActivity extends Activity {
                 @Override
                 public void onPageFinished(WebView v, String url) {
                     if (url == null || url.startsWith("about:")) return;
-                    if (cam != null && cam.reg == 'B') v.evaluateJavascript(JS_FIT, null);
+                    if (cam != null && (cam.reg == 'B' || cam.page != null)) v.evaluateJavascript(JS_FIT, null);
                     if (cam != null) v.evaluateJavascript(JS_DARK.replace("__ID__", jsString(cam.id)), null);
                     status.setVisibility(View.GONE);
                 }
@@ -1607,6 +1607,8 @@ public class MainActivity extends Activity {
             status.setVisibility(View.VISIBLE);
             if (c.reg == 'B') {
                 web.loadUrl(c.url);
+            } else if (c.page != null) {
+                web.loadUrl(c.page);
             } else {
                 // pemutar HLS lokal; asal halaman = server stream Palembang, jadi tidak terhalang CORS
                 web.loadDataWithBaseURL("https://stream.palembang.go.id/",
