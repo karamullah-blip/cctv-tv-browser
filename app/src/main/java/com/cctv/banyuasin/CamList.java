@@ -148,6 +148,17 @@ final class CamList {
                 int no = Integer.parseInt(m.group(1));
                 out.add(new Cam('B', no, unescape(m.group(2)), BYA_BASE + no));
             }
+            // Junction Betung (kamera tol) juga ditampilkan di Banyuasin, sesudah Betung #2
+            boolean ada = false;
+            for (Cam c : out) if (c.reg == 'B' && c.name.toLowerCase().contains("junction betung")) ada = true;
+            Cam jb = null;
+            for (Cam c : out) if (c.reg != 'B' && c.name.toLowerCase().contains("junction betung")) { jb = c; break; }
+            if (!ada && jb != null) {
+                int pos = -1;
+                for (int i = 0; i < out.size(); i++) if (out.get(i).reg == 'B' && out.get(i).no == 13) pos = i + 1;
+                if (pos < 0) pos = out.size();
+                out.add(pos, new Cam('B', jb.no, "Junction Betung", jb.url));
+            }
         }
         return out;
     }

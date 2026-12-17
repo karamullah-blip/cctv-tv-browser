@@ -1113,8 +1113,8 @@ public class MainActivity extends Activity {
         // jeda kamera di belakang supaya tidak ikut memicu cek Cloudflare berulang-ulang
         for (Tile t : tiles) t.web.onPause();
         String url = null;
-        for (CamList.Cam c : active()) if (c.reg == 'B') { url = c.url; break; }
-        if (url == null) for (CamList.Cam c : all) if (c.reg == 'B') { url = c.url; break; }
+        for (CamList.Cam c : active()) if (c.reg == 'B' && c.page == null) { url = c.url; break; }
+        if (url == null) for (CamList.Cam c : all) if (c.reg == 'B' && c.page == null) { url = c.url; break; }
         if (url == null) url = BASE + "/stream/1";
         gateWeb.onResume();
         gateWeb.loadUrl(url);
@@ -1605,10 +1605,10 @@ public class MainActivity extends Activity {
             label.setText(c.label());
             status.setText("Memuat " + c.shortName() + "…");
             status.setVisibility(View.VISIBLE);
-            if (c.reg == 'B') {
-                web.loadUrl(c.url);
-            } else if (c.page != null) {
+            if (c.page != null) {
                 web.loadUrl(c.page);
+            } else if (c.reg == 'B') {
+                web.loadUrl(c.url);
             } else {
                 // pemutar HLS lokal; asal halaman = server stream Palembang, jadi tidak terhalang CORS
                 web.loadDataWithBaseURL("https://stream.palembang.go.id/",
