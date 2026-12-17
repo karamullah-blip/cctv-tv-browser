@@ -115,6 +115,7 @@ public class MainActivity extends Activity {
     boolean probing;
     int listGen;
     String playerHtml = "";
+    int bundledCount;
     Button regionBtn, tourBtn, edgeBtn, darkBtn;
     boolean hideDark = true;
     /** id kamera -> sampai kapan disembunyikan karena gambarnya hitam (dicek ulang setelah itu). */
@@ -177,8 +178,11 @@ public class MainActivity extends Activity {
         edgePct = prefs.getInt("edgePct", tv ? 4 : 0);
         playerHtml = readAsset("player.html");
         // daftar kamera: salinan terakhir dari web, atau salinan bawaan aplikasi
+        // pakai daftar yang paling lengkap: salinan web tersimpan atau salinan bawaan aplikasi
+        List<CamList.Cam> bundled = CamList.parse(readAsset("web_index.html"));
+        bundledCount = bundled.size();
         all = CamList.parse(prefs.getString("webSrc", null));
-        if (all.isEmpty()) all = CamList.parse(readAsset("web_index.html"));
+        if (all.size() < bundledCount) all = bundled;
 
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
@@ -794,7 +798,7 @@ public class MainActivity extends Activity {
             try {
                 String html = CamList.httpGet(CamList.WEB_SRC, 10000, 2 * 1024 * 1024);
                 final List<CamList.Cam> fresh = CamList.parse(html);
-                if (fresh.size() > 5) {
+                if (fresh.size() > 5 && fresh.size() >= bundledCount) {
                     prefs.edit().putString("webSrc", html).apply();
                     // pertahankan status online yang sudah diketahui
                     java.util.Map<String, Integer> st = new java.util.HashMap<>();
