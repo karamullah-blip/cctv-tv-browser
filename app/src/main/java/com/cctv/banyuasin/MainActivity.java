@@ -64,7 +64,7 @@ public class MainActivity extends Activity {
     static final int[] GRID_OPTS = {1, 2, 4, 6, 8, 9, 10};
     static final int[] EDGE_OPTS = {0, 2, 3, 4, 5, 6, 8};
     static final int[] TOUR_OPTS = {0, 10, 20, 30, 60, 120, 300};
-    static final String[] REGIONS = {"all", "B", "P", "T"};
+    static final String[] REGIONS = {"all", "B", "P", "T", "O"};
     static final double VIDEO_ASPECT = 1.22;
 
     /** true bila halaman yang terbuka adalah halaman cek Cloudflare. */
@@ -689,7 +689,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ grid logic
 
     String regionName() {
-        return "B".equals(region) ? "Kab. Banyuasin" : "P".equals(region) ? "Kota Palembang" : "T".equals(region) ? "Jalan Tol" : "Semua wilayah";
+        return "B".equals(region) ? "Kab. Banyuasin" : "P".equals(region) ? "Kota Palembang" : "T".equals(region) ? "Jalan Tol" : "O".equals(region) ? "Kab. OKU" : "Semua wilayah";
     }
 
     boolean inRegion(CamList.Cam c) {
@@ -710,7 +710,7 @@ public class MainActivity extends Activity {
     }
 
     boolean needsBya() {
-        if ("P".equals(region) || "T".equals(region)) return false;
+        if ("P".equals(region) || "T".equals(region) || "O".equals(region)) return false;
         for (CamList.Cam c : all) if (c.reg == 'B' && !disabled.contains(c.id)) return true;
         return false;
     }
@@ -835,7 +835,7 @@ public class MainActivity extends Activity {
                 int on = 0, off = 0;
                 for (CamList.Cam c : all) if (c.reg != 'B') { if (c.status == 1) on++; else off++; }
                 if (!"B".equals(region) && on + off > 0)
-                    Toast.makeText(this, "Palembang & tol: " + on + " kamera online, " + off + " offline", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Palembang, tol & OKU: " + on + " kamera online, " + off + " offline", Toast.LENGTH_SHORT).show();
                 if (!gateShowing) showGroup(false);
             });
         }).start();
@@ -1610,8 +1610,11 @@ public class MainActivity extends Activity {
             } else if (c.reg == 'B') {
                 web.loadUrl(c.url);
             } else {
-                // pemutar HLS lokal; asal halaman = server stream Palembang, jadi tidak terhalang CORS
-                web.loadDataWithBaseURL("https://stream.palembang.go.id/",
+                // pemutar HLS lokal; asal halaman = server stream kamera itu sendiri, jadi tidak terhalang CORS
+                Uri su = Uri.parse(c.url);
+                String base = su.getScheme() != null && su.getAuthority() != null
+                        ? su.getScheme() + "://" + su.getAuthority() + "/" : "https://stream.palembang.go.id/";
+                web.loadDataWithBaseURL(base,
                         playerHtml.replace("__SRC__", jsString(c.url)), "text/html", "UTF-8", null);
             }
         }

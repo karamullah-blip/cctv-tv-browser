@@ -28,7 +28,7 @@ final class CamList {
 
     static final class Cam {
         final String id;      // "P3" / "B1"
-        final char reg;       // 'P' Palembang, 'B' Banyuasin
+        final char reg;       // 'P' Palembang, 'T' Jalan Tol, 'O' Kab. OKU, 'B' Banyuasin
         final int no;
         final String name;
         final String url;     // m3u8 (Palembang) atau halaman stream (Banyuasin)
@@ -49,7 +49,7 @@ final class CamList {
         }
 
         String region() {
-            return reg == 'P' ? "Palembang" : reg == 'T' ? "Jalan Tol" : "Banyuasin";
+            return reg == 'P' ? "Palembang" : reg == 'T' ? "Jalan Tol" : reg == 'O' ? "OKU" : "Banyuasin";
         }
 
         String label() {
@@ -99,6 +99,8 @@ final class CamList {
         List<Integer> urutan = ints(block(html, "const URUTAN=\\[([^\\]]*)\\]"));
         // cluster "Jalan Tol" di web: kamera ini dipisah dari Kota Palembang dan diurutkan sesuai TOL
         List<Integer> tol = ints(block(html, "const TOL=\\[([^\\]]*)\\]"));
+        // cluster "Kabupaten OKU" di web, diurutkan sesuai OKU
+        List<Integer> oku = ints(block(html, "const OKU=\\[([^\\]]*)\\]"));
 
         int n = 50;
         for (int k : tambahan.keySet()) n = Math.max(n, k);
@@ -114,7 +116,16 @@ final class CamList {
                         : "https://stream.palembang.go.id/cam" + t + "/main_stream.m3u8";
                 tolCams.add(new Cam('T', t, lokasi.containsKey(t) ? lokasi.get(t) : "", url));
             }
+            List<Cam> okuCams = new ArrayList<>();
+            for (int t : oku) {
+                if (t < 1 || t > n || sembunyi.contains(t) || tol.contains(t)) continue;
+                String url = tambahan.containsKey(t) ? tambahan.get(t)
+                        : "https://stream.palembang.go.id/cam" + t + "/main_stream.m3u8";
+                String nm = lokasi.containsKey(t) ? lokasi.get(t) : "";
+                okuCams.add(new Cam('O', t, nm.replaceFirst("^OKU:\\s*", ""), url));
+            }
             ord.removeAll(tol);
+            ord.removeAll(oku);
             for (int i : ord) {
                 String url = tambahan.containsKey(i) ? tambahan.get(i)
                         : "https://stream.palembang.go.id/cam" + i + "/main_stream.m3u8";
@@ -122,6 +133,7 @@ final class CamList {
                 out.add(new Cam('P', i, nm, url));
             }
             out.addAll(tolCams);
+            out.addAll(okuCams);
         }
 
         // Kamera tambahan bawaan aplikasi (dipakai bila belum ada di versi web, tidak dobel bila sudah ada)
