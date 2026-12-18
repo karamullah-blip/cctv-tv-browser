@@ -59,6 +59,13 @@ import java.util.List;
 public class MainActivity extends Activity {
 
     static final String BASE = "https://cctv.banyuasinkab.go.id";
+    /** Server CCTV Kab. OKU, juga di balik Cloudflare: stream HLS-nya baru bisa diambil setelah lolos cek di WebView. */
+    static final String OKU_BASE = "https://cctv.okukab.go.id";
+    /** Situs yang sedang diverifikasi di layar gate (BASE atau OKU_BASE). */
+    String gateBase = BASE;
+    /** OKU sudah lolos cek di sesi ini (situs bisa saja tidak memberi cookie cf_clearance). */
+    boolean okuPassed;
+    long okuGateAt;
 
 
     static final int[] GRID_OPTS = {1, 2, 4, 6, 8, 9, 10};
@@ -208,11 +215,7 @@ public class MainActivity extends Activity {
     void startApp() {
         if (started) return;
         started = true;
-        if (needsBya() && !hasClearance()) {
-            showGate("Menyiapkan koneksi ke CCTV Banyuasin…");
-        } else {
-            showGroup(true);
-        }
+        if (!ensureGate()) showGroup(true);
         refreshCams();
         h.postDelayed(watchdog, 3000);
         if (tourSec > 0) startTour();
@@ -556,7 +559,10 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Jarak tepi layar " + edgePct + "%. Tekan lagi sampai semua tulisan terlihat utuh.", Toast.LENGTH_SHORT).show();
         });
         bar.addView(edgeBtn);
-        bar.addView(btn("Verifikasi", v -> showGate("Verifikasi ulang Cloudflare…")));
+        bar.addView(btn("Verifikasi", v -> {
+            if ("O".equals(region)) showGate("Verifikasi ulang Cloudflare CCTV OKU…", OKU_BASE);
+            else showGate("Verifikasi ulang Cloudflare…");
+        }));
         bar.addView(btn("📷 Foto ke WA", v -> requestCapture(false)));
         bar.addView(btn("🎥 Video 6 dtk ke WA", v -> requestCapture(true)));
         bar.addView(btn("⎋ Keluar akun", v -> logout()));
@@ -754,7 +760,7 @@ public class MainActivity extends Activity {
         }
         if (act.isEmpty()) {
             boolean waitP = false;
-            for (CamList.Cam c : all) if (inRegion(c) && c.reg != 'B' && c.status == 0) waitP = true;
+            for (CamList.Cam c : all) if (inRegion(c) && c.reg != 'B' && c.reg != 'O' && c.status == 0) waitP = true;
             emptyText.setText(waitP || probing ? "Memeriksa kamera Kota Palembang yang sedang online…"
                     : "Tidak ada kamera yang bisa ditampilkan.\nCoba ganti wilayah, tekan ⟳ Muat ulang, atau buka Pilih kamera.");
             emptyText.setVisibility(View.VISIBLE);
@@ -768,8 +774,7 @@ public class MainActivity extends Activity {
         region = REGIONS[(indexOf(REGIONS, region) + 1) % REGIONS.length];
         prefs.edit().putString("region", region).apply();
         group = 0;
-        if (needsBya() && !hasClearance()) showGate("Menyiapkan koneksi ke CCTV Banyuasin…");
-        else showGroup(false);
+        if (!ensureGate()) showGroup(false);
         restartTourTimer();
     }
 
@@ -814,7 +819,7 @@ public class MainActivity extends Activity {
             }
             final List<CamList.Cam> list = all;
             final java.util.concurrent.ConcurrentLinkedQueue<CamList.Cam> q = new java.util.concurrent.ConcurrentLinkedQueue<>();
-            for (CamList.Cam c : list) if (c.reg != 'B') q.add(c);
+            for (CamList.Cam c : list) if (c.reg != 'B' && c.reg != 'O') q.add(c);
             Thread[] ws = new Thread[8];
             for (int i = 0; i < ws.length; i++) {
                 ws[i] = new Thread(() -> {
@@ -833,9 +838,9 @@ public class MainActivity extends Activity {
                 probing = false;
                 if (gen != listGen || isFinishing()) return;
                 int on = 0, off = 0;
-                for (CamList.Cam c : all) if (c.reg != 'B') { if (c.status == 1) on++; else off++; }
+                for (CamList.Cam c : all) if (c.reg != 'B' && c.reg != 'O') { if (c.status == 1) on++; else off++; }
                 if (!"B".equals(region) && on + off > 0)
-                    Toast.makeText(this, "Palembang, tol & OKU: " + on + " kamera online, " + off + " offline", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Palembang & tol: " + on + " kamera online, " + off + " offline", Toast.LENGTH_SHORT).show();
                 if (!gateShowing) showGroup(false);
             });
         }).start();
@@ -1034,8 +1039,32 @@ public class MainActivity extends Activity {
     }
 
     boolean hasClearance() {
-        String c = CookieManager.getInstance().getCookie(BASE);
+        return hasClearance(BASE);
+    }
+
+    boolean hasClearance(String base) {
+        String c = CookieManager.getInstance().getCookie(base);
         return c != null && c.contains("cf_clearance=");
+    }
+
+    boolean needsOku() {
+        if (!"all".equals(region) && !"O".equals(region)) return false;
+        for (CamList.Cam c : all) if (c.reg == 'O' && !disabled.contains(c.id)) return true;
+        return false;
+    }
+
+    /** Tampilkan layar verifikasi Cloudflare bila masih diperlukan (Banyuasin dulu, lalu OKU). true bila layar itu tampil. */
+    boolean ensureGate() {
+        if (gateShowing) return true;
+        if (needsBya() && !hasClearance()) {
+            showGate("Menyiapkan koneksi ke CCTV Banyuasin…", BASE);
+            return true;
+        }
+        if (needsOku() && !okuPassed && !hasClearance(OKU_BASE)) {
+            showGate("Menyiapkan koneksi ke CCTV Kab. OKU…", OKU_BASE);
+            return true;
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------ gate (cek Cloudflare)
@@ -1084,7 +1113,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView v, String url) {
-                if (url != null && url.startsWith(BASE)) gateLoaded = true;
+                if (url != null && url.startsWith(gateBase)) gateLoaded = true;
             }
 
             @Override
@@ -1103,7 +1132,13 @@ public class MainActivity extends Activity {
     }
 
     void showGate(String msg) {
+        showGate(msg, BASE);
+    }
+
+    void showGate(String msg, String base) {
         if (gateShowing) return;
+        gateBase = base;
+        if (OKU_BASE.equals(base)) okuGateAt = System.currentTimeMillis();
         gateShowing = true;
         gateLoaded = false;
         gateStarted = System.currentTimeMillis();
@@ -1113,7 +1148,8 @@ public class MainActivity extends Activity {
         // jeda kamera di belakang supaya tidak ikut memicu cek Cloudflare berulang-ulang
         for (Tile t : tiles) t.web.onPause();
         String url = null;
-        for (CamList.Cam c : active()) if (c.reg == 'B' && c.page == null) { url = c.url; break; }
+        if (OKU_BASE.equals(base)) url = OKU_BASE + "/";
+        if (url == null) for (CamList.Cam c : active()) if (c.reg == 'B' && c.page == null) { url = c.url; break; }
         if (url == null) for (CamList.Cam c : all) if (c.reg == 'B' && c.page == null) { url = c.url; break; }
         if (url == null) url = BASE + "/stream/1";
         gateWeb.onResume();
@@ -1152,6 +1188,11 @@ public class MainActivity extends Activity {
         gateWeb.onPause();
         gate.setVisibility(View.GONE);
         for (Tile t : tiles) t.challengeSince = 0;
+        if (OKU_BASE.equals(gateBase)) okuPassed = true;
+        if (!OKU_BASE.equals(gateBase) && needsOku() && !okuPassed && !hasClearance(OKU_BASE)) {
+            h.post(() -> showGate("Menyiapkan koneksi ke CCTV Kab. OKU…", OKU_BASE));
+            return;
+        }
         restartTourTimer();
         Toast.makeText(this, "Terhubung. Memuat kamera…", Toast.LENGTH_SHORT).show();
         showGroup(true);
@@ -1163,6 +1204,18 @@ public class MainActivity extends Activity {
         public void run() {
             if (!gateShowing && !paused) {
                 for (final Tile t : tiles) {
+                    // OKU: stream gagal terus (biasanya diblokir Cloudflare) -> verifikasi ulang, paling sering tiap 2 menit
+                    if (t.getVisibility() == View.VISIBLE && t.cam != null && t.cam.reg == 'O') {
+                        t.web.evaluateJavascript("(typeof retry!=='undefined'&&retry>=2)", v -> {
+                            if (!"true".equals(v) || t.cam == null || t.cam.reg != 'O') { t.challengeSince = 0; return; }
+                            if (t.challengeSince == 0) t.challengeSince = System.currentTimeMillis();
+                            else if (System.currentTimeMillis() - t.challengeSince > 12000 && !gateShowing
+                                    && System.currentTimeMillis() - okuGateAt > 120000) {
+                                showGate("CCTV OKU meminta verifikasi Cloudflare…", OKU_BASE);
+                            }
+                        });
+                        continue;
+                    }
                     if (t.getVisibility() != View.VISIBLE || t.cam == null || t.cam.reg != 'B') continue;
                     t.web.evaluateJavascript(JS_IS_CHALLENGE, v -> {
                         if ("true".equals(v)) {

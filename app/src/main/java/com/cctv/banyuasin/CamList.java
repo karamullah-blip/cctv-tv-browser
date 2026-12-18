@@ -45,7 +45,8 @@ final class CamList {
             this.url = url;
             java.util.regex.Matcher g = Pattern.compile("^(https?://[^/]+)/api/stream\\.m3u8\\?src=([^&]+)").matcher(url == null ? "" : url);
             this.page = g.find() ? g.group(1) + "/stream.html?src=" + g.group(2) : null;
-            this.status = reg == 'B' ? 1 : 0;
+            // Banyuasin & OKU di balik Cloudflare: tidak bisa dicek dari luar WebView, dianggap online
+            this.status = reg == 'B' || reg == 'O' ? 1 : 0;
         }
 
         String region() {
