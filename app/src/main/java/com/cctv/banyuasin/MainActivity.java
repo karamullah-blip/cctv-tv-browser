@@ -161,11 +161,11 @@ public class MainActivity extends Activity {
     TextView azanTitle;
 
     // video liga (mode tur, 6 per layar): kotak kiri atas memutar 5 video terbaru tiap channel YouTube, bergiliran lalu mengulang
-    static final String[][] LIGA = {{"Serie A", "UCBJeMCIeLQos7wacox4hmLQ"}, {"Premier League", "UCG5qGWdu8nIRZqJ_GgDwQ-w"},
+    static final String[][] LIGA = {{"Premier League", "UCG5qGWdu8nIRZqJ_GgDwQ-w"},
             {"Bundesliga", "UC6UL29enLNe4mqwTfAyeNuw"}, {"LaLiga", "UCTv-XvfzLX3i4IGWAm4sbmA"}};
     static final int LIGA_N = 5;
     boolean ligaOn, ligaSound;
-    Button ligaBtn, ligaSndBtn;
+    Button ligaBtn;
     FrameLayout ligaBox;
     WebView ligaWeb;
     TextView ligaTitle;
@@ -1530,12 +1530,6 @@ public class MainActivity extends Activity {
         ligaTitle.setSingleLine(true);
         ligaTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
         head.addView(ligaTitle, new LinearLayout.LayoutParams(0, -2, 1f));
-        ligaSndBtn = btn("", v -> {
-            ligaSound = !ligaSound;
-            prefs.edit().putBoolean("ligaSound", ligaSound).apply();
-            ligaApply();
-        });
-        head.addView(ligaSndBtn);
         head.addView(btn("⏭", v -> {
             if (ligaWeb != null && !ligaIds.isEmpty()) ligaNext();
         }));
@@ -1577,7 +1571,6 @@ public class MainActivity extends Activity {
 
     /** Suara dan jeda: video liga berhenti saat azan, saat kamera diperbesar, atau saat aplikasi di latar belakang. */
     void ligaApply() {
-        if (ligaSndBtn != null) ligaSndBtn.setText(ligaSound ? "🔊" : "🔇");
         if (ligaWeb == null) return;
         boolean play = ligaBox.getVisibility() == View.VISIBLE && azanBox == null && !paused;
         ligaWeb.evaluateJavascript("window.__lgPlay=" + play + ";window.__lgMute=" + !ligaSound + ";", null);
