@@ -160,6 +160,18 @@ public class MainActivity extends Activity {
     WebView azanWeb;
     TextView azanTitle;
 
+    // video liga (mode tur, 6 per layar): kotak kiri atas memutar 5 video terbaru tiap channel YouTube, bergiliran lalu mengulang
+    static final String[][] LIGA = {{"Serie A", "UCBJeMCIeLQos7wacox4hmLQ"}, {"Premier League", "UCG5qGWdu8nIRZqJ_GgDwQ-w"},
+            {"Bundesliga", "UC6UL29enLNe4mqwTfAyeNuw"}, {"LaLiga", "UCTv-XvfzLX3i4IGWAm4sbmA"}};
+    static final int LIGA_N = 5;
+    boolean ligaOn, ligaSound;
+    Button ligaBtn, ligaSndBtn;
+    FrameLayout ligaBox;
+    WebView ligaWeb;
+    TextView ligaTitle;
+    int ligaCh, ligaK, ligaFail, ligaSkip, ligaGen;
+    List<String> ligaIds = new ArrayList<>();
+
     // ------------------------------------------------------------------ lifecycle
 
     @Override
@@ -409,7 +421,7 @@ public class MainActivity extends Activity {
 
     String caption() {
         int n = active().size();
-        int groups = Math.max(1, (int) Math.ceil(n / (double) perScreen));
+        int groups = Math.max(1, (int) Math.ceil(n / (double) cps()));
         java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("EEEE, d MMMM yyyy HH.mm", new java.util.Locale("id", "ID"));
         df.setTimeZone(java.util.TimeZone.getTimeZone("Asia/Jakarta"));
         return "CCTV SUMSEL · " + regionName() + " · Grup " + (group + 1) + "/" + groups + " · " + df.format(new java.util.Date()) + " WIB";
@@ -450,6 +462,8 @@ public class MainActivity extends Activity {
         for (Tile t : tiles) t.web.onPause();
         if (gateWeb != null) gateWeb.onPause();
         if (info != null) info.onPause();
+        ligaApply();
+        if (ligaWeb != null) ligaWeb.onPause();
         CookieManager.getInstance().flush();
     }
 
@@ -460,6 +474,8 @@ public class MainActivity extends Activity {
         for (Tile t : tiles) if (t.getVisibility() == View.VISIBLE) t.web.onResume();
         if (gateWeb != null) gateWeb.onResume();
         if (info != null && infoOn) info.onResume();
+        if (ligaWeb != null) ligaWeb.onResume();
+        ligaApply();
         hideSystemUi();
     }
 
@@ -470,6 +486,7 @@ public class MainActivity extends Activity {
         if (gateWeb != null) gateWeb.destroy();
         if (info != null) info.destroy();
         stopAzan();
+        ligaStop();
         super.onDestroy();
     }
 
@@ -533,6 +550,8 @@ public class MainActivity extends Activity {
         bar.addView(gridBtn);
         tourBtn = btn("", v -> cycleTour());
         bar.addView(tourBtn);
+        ligaBtn = btn("", v -> toggleLiga());
+        bar.addView(ligaBtn);
         bar.addView(btn("Pilih kamera", v -> chooseCams()));
         bar.addView(btn("⟳ Muat ulang", v -> reloadAll()));
         infoBtn = btn("", v -> setInfo(!infoOn));
@@ -571,6 +590,7 @@ public class MainActivity extends Activity {
         FrameLayout gridWrap = new FrameLayout(this);
         grid = new GridLayer(this);
         gridWrap.addView(grid, new FrameLayout.LayoutParams(-1, -1));
+        buildLiga(); // anak pertama grid = kotak kiri atas
         emptyText = new TextView(this);
         emptyText.setTextColor(0xFFB0BEC5);
         emptyText.setTextSize(15);
@@ -677,7 +697,7 @@ public class MainActivity extends Activity {
 
     void updateLabels() {
         int n = active().size();
-        int groups = Math.max(1, (int) Math.ceil(n / (double) perScreen));
+        int groups = Math.max(1, (int) Math.ceil(n / (double) cps()));
         if (group >= groups) group = 0;
         groupLabel.setText("Grup " + (group + 1) + "/" + groups);
         gridBtn.setText("▦ " + perScreen + " per layar");
@@ -690,6 +710,7 @@ public class MainActivity extends Activity {
         if (infoBtn != null) infoBtn.setText("ℹ Info: " + (infoOn ? "Nyala" : "Mati"));
         if (darkBtn != null) darkBtn.setText("◼ Sembunyikan kamera hitam: " + (hideDark ? "Nyala" : "Mati"));
         if (azanBtn != null) azanBtn.setText("🕌 Azan: " + (azanOn ? "Nyala" : "Mati"));
+        if (ligaBtn != null) ligaBtn.setText("⚽ Video liga: " + (ligaOn ? "Nyala" : "Mati"));
     }
 
     // ------------------------------------------------------------------ grid logic
@@ -734,11 +755,12 @@ public class MainActivity extends Activity {
         if (focused != null) unfocus();
         List<CamList.Cam> act = active();
         updateLabels();
-        int start = group * perScreen;
+        final int cps = cps();
+        int start = group * cps;
         int delay = 0;
-        for (int i = 0; i < Math.max(perScreen, tiles.size()); i++) {
+        for (int i = 0; i < Math.max(cps, tiles.size()); i++) {
             int idx = start + i;
-            if (i < perScreen && idx < act.size()) {
+            if (i < cps && idx < act.size()) {
                 Tile t = tile(i);
                 t.setVisibility(View.VISIBLE);
                 if (!paused) t.web.onResume();
@@ -767,6 +789,7 @@ public class MainActivity extends Activity {
         } else {
             emptyText.setVisibility(View.GONE);
         }
+        ligaSync();
         grid.requestLayout();
     }
 
@@ -856,6 +879,10 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Mode tur: grup kamera berganti tiap " + tourText(), Toast.LENGTH_SHORT).show();
         } else stopTour();
         updateLabels();
+        if (ligaOn) {
+            group = 0;
+            showGroup(false);
+        }
     }
 
     final Runnable tourStep = new Runnable() {
@@ -865,7 +892,7 @@ public class MainActivity extends Activity {
             // jangan berganti saat kamera sedang diperbesar, saat verifikasi, atau saat azan
             if (focused == null && !gateShowing && azanBox == null && !paused) {
                 int n = active().size();
-                int groups = Math.max(1, (int) Math.ceil(n / (double) perScreen));
+                int groups = Math.max(1, (int) Math.ceil(n / (double) cps()));
                 if (groups > 1) changeGroup(1);
             }
             restartTourTimer();
@@ -898,7 +925,7 @@ public class MainActivity extends Activity {
 
     void changeGroup(int d) {
         int n = active().size();
-        int groups = Math.max(1, (int) Math.ceil(n / (double) perScreen));
+        int groups = Math.max(1, (int) Math.ceil(n / (double) cps()));
         group = ((group + d) % groups + groups) % groups;
         showGroup(false);
         if (tourSec > 0 && d != 0) restartTourTimer();
@@ -969,6 +996,7 @@ public class MainActivity extends Activity {
                     o.web.onPause();
                 }
             }
+            ligaSync();
             grid.requestLayout();
         }
     }
@@ -982,6 +1010,7 @@ public class MainActivity extends Activity {
                 if (!paused) o.web.onResume();
             }
         }
+        ligaSync();
         grid.requestLayout();
         if (f != null) f.touch.requestFocus();
     }
@@ -1341,11 +1370,13 @@ public class MainActivity extends Activity {
         if (!started) return;
         stopAzan();
         if (focused != null) unfocus();
-        if (tiles.isEmpty() || tiles.get(0).getVisibility() != View.VISIBLE) {
+        boolean diLiga = ligaBox != null && ligaBox.getVisibility() == View.VISIBLE;
+        if (!diLiga && (tiles.isEmpty() || tiles.get(0).getVisibility() != View.VISIBLE)) {
             Toast.makeText(this, "🕌 Waktu " + nama, Toast.LENGTH_LONG).show();
             return;
         }
-        Tile host = tiles.get(0);
+        // video liga kalah dengan azan: azan menutupi kotak kiri atas, video liga dijeda
+        FrameLayout host = diLiga ? ligaBox : tiles.get(0);
 
         azanBox = new FrameLayout(this);
         azanBox.setBackgroundColor(Color.BLACK);
@@ -1399,6 +1430,7 @@ public class MainActivity extends Activity {
         azanBox.addView(head, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
         host.addView(azanBox, new FrameLayout.LayoutParams(-1, -1));
+        ligaApply();
         azanWeb.loadUrl("https://m.youtube.com/watch?v=" + AZAN_VIDEO);
         h.removeCallbacks(azanTimeout);
         h.postDelayed(azanTimeout, 3 * 60 * 1000 + 15000); // azan diputar sekali, paling lama ±3 menit
@@ -1422,6 +1454,271 @@ public class MainActivity extends Activity {
             if (p != null) p.removeView(azanBox);
             azanBox = null;
         }
+        ligaApply();
+    }
+
+    // ------------------------------------------------------------------ video liga
+
+    /** Video liga dipakai bila tombolnya Nyala, mode tur berjalan, dan grid 6 per layar. */
+    boolean ligaActive() {
+        return ligaOn && tourSec > 0 && perScreen == 6;
+    }
+
+    /** Jumlah kamera per layar (satu kotak dipakai video liga bila aktif). */
+    int cps() {
+        return ligaActive() ? perScreen - 1 : perScreen;
+    }
+
+    static final String JS_LIGA = "(function(){if(window.__lgJs)return;window.__lgJs=1;"
+            + "var maxT=0,done=false,ok=false;function fin(){if(done)return;done=true;try{LigaBridge.selesai()}catch(e){}}"
+            + "setInterval(function(){if(done)return;var v=document.querySelector('video');if(!v)return;"
+            + "try{var m=window.__lgMute!==false;if(v.muted!==m)v.muted=m;if(!m&&v.volume<1)v.volume=1;"
+            + "if(window.__lgPlay===false){if(!v.paused)v.pause()}else if(v.paused&&!v.ended)v.play().catch(function(){})}catch(e){}"
+            + "if(document.querySelector('.ad-showing,.ad-interrupting')){maxT=0;return}" // iklan: tunggu sampai video utama
+            + "try{v.loop=false;v.removeAttribute('loop')}catch(e){}"
+            + "if(v.ended&&maxT>5){fin();return}"
+            + "if(maxT>30&&v.currentTime<maxT-20){fin();return}" // kembali ke awal / lanjut ke video lain
+            + "if(v.currentTime>maxT)maxT=v.currentTime;"
+            + "if(!ok&&v.currentTime>1){ok=true;try{LigaBridge.main()}catch(e){}}"
+            + "},1000);})();";
+
+    class LigaBridge {
+        final int gen;
+
+        LigaBridge(int gen) {
+            this.gen = gen;
+        }
+
+        @JavascriptInterface
+        public void main() {
+            runOnUiThread(() -> {
+                if (gen != ligaGen) return;
+                ligaFail = 0;
+                ligaSkip = 0;
+                h.removeCallbacks(ligaStuck);
+            });
+        }
+
+        @JavascriptInterface
+        public void selesai() {
+            runOnUiThread(() -> {
+                if (gen == ligaGen) ligaNext();
+            });
+        }
+    }
+
+    void buildLiga() {
+        ligaOn = prefs.getBoolean("liga", false);
+        ligaSound = prefs.getBoolean("ligaSound", false);
+        ligaBox = new FrameLayout(this);
+        GradientDrawable border = new GradientDrawable();
+        border.setColor(Color.BLACK);
+        border.setStroke(dp(2), 0xFF3B82F6);
+        ligaBox.setBackground(border);
+        ligaBox.setPadding(dp(2), dp(2), dp(2), dp(2));
+        ligaBox.setVisibility(View.GONE);
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setBackgroundColor(0x99000000);
+        head.setPadding(dp(8), dp(2), dp(2), dp(2));
+        ligaTitle = new TextView(this);
+        ligaTitle.setText("⚽ Video liga");
+        ligaTitle.setTextColor(Color.WHITE);
+        ligaTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        ligaTitle.setTextSize(13);
+        ligaTitle.setSingleLine(true);
+        ligaTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        head.addView(ligaTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+        ligaSndBtn = btn("", v -> {
+            ligaSound = !ligaSound;
+            prefs.edit().putBoolean("ligaSound", ligaSound).apply();
+            ligaApply();
+        });
+        head.addView(ligaSndBtn);
+        head.addView(btn("⏭", v -> {
+            if (ligaWeb != null && !ligaIds.isEmpty()) ligaNext();
+        }));
+        ligaBox.addView(head, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        grid.addView(ligaBox);
+    }
+
+    void toggleLiga() {
+        ligaOn = !ligaOn;
+        prefs.edit().putBoolean("liga", ligaOn).apply();
+        if (ligaOn) {
+            if (perScreen != 6) {
+                perScreen = 6;
+                prefs.edit().putInt("perScreen", perScreen).apply();
+            }
+            if (tourSec <= 0) {
+                tourSec = 20;
+                prefs.edit().putInt("tourSec", tourSec).apply();
+                startTour();
+            }
+            Toast.makeText(this, "Video liga: kotak kiri atas, 6 per layar, mode tur " + tourText(), Toast.LENGTH_SHORT).show();
+        }
+        group = 0;
+        updateLabels();
+        showGroup(false);
+    }
+
+    /** Menampilkan / menyembunyikan kotak video liga sesuai keadaan, lalu memulai atau menghentikan pemutarnya. */
+    void ligaSync() {
+        if (ligaBox == null) return;
+        boolean act = started && ligaActive();
+        boolean show = act && focused == null;
+        ligaBox.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show && azanBox != null && azanBox.getParent() == ligaBox) stopAzan();
+        if (act && ligaWeb == null) ligaStart();
+        else if (!act && ligaWeb != null) ligaStop();
+        ligaApply();
+    }
+
+    /** Suara dan jeda: video liga berhenti saat azan, saat kamera diperbesar, atau saat aplikasi di latar belakang. */
+    void ligaApply() {
+        if (ligaSndBtn != null) ligaSndBtn.setText(ligaSound ? "🔊" : "🔇");
+        if (ligaWeb == null) return;
+        boolean play = ligaBox.getVisibility() == View.VISIBLE && azanBox == null && !paused;
+        ligaWeb.evaluateJavascript("window.__lgPlay=" + play + ";window.__lgMute=" + !ligaSound + ";", null);
+    }
+
+    @SuppressLint("AddJavascriptInterface")
+    void ligaStart() {
+        ligaWeb = newWeb(false);
+        ligaWeb.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                return !allowedUrl(r.getUrl());
+            }
+
+            @SuppressWarnings("deprecation")
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, String url) {
+                return !allowedUrl(Uri.parse(url));
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                ligaApply();
+                v.evaluateJavascript(JS_FIT, null);
+                v.evaluateJavascript(JS_LIGA, null);
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                h.post(() -> {
+                    ligaStop();
+                    ligaSync();
+                });
+                return true;
+            }
+        });
+        ligaBox.addView(ligaWeb, 0, new FrameLayout.LayoutParams(-1, -1));
+        ligaLoadChannel();
+    }
+
+    void ligaStop() {
+        ligaGen++;
+        h.removeCallbacks(ligaStuck);
+        h.removeCallbacks(ligaRetry);
+        if (ligaWeb != null) {
+            try {
+                ligaWeb.stopLoading();
+                ligaWeb.loadUrl("about:blank");
+                ((ViewGroup) ligaWeb.getParent()).removeView(ligaWeb);
+                ligaWeb.destroy();
+            } catch (Throwable ignored) {
+            }
+            ligaWeb = null;
+        }
+    }
+
+    /** Ambil 5 video terbaru channel dari feed YouTube (playlist UULF = video biasa tanpa Shorts; cadangan: feed channel). */
+    void ligaLoadChannel() {
+        final int gen = ++ligaGen;
+        final String[] ch = LIGA[ligaCh];
+        ligaIds = new ArrayList<>();
+        ligaK = 0;
+        ligaTitle.setText("⚽ " + ch[0] + " · memuat…");
+        new Thread(() -> {
+            final List<String> ids = new ArrayList<>();
+            String[] urls = {"https://www.youtube.com/feeds/videos.xml?playlist_id=UULF" + ch[1].substring(2),
+                    "https://www.youtube.com/feeds/videos.xml?channel_id=" + ch[1]};
+            for (String u : urls) {
+                try {
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("<yt:videoId>([\\w-]{11})</yt:videoId>")
+                            .matcher(CamList.httpGet(u, 15000, 1024 * 1024));
+                    while (m.find() && ids.size() < LIGA_N) if (!ids.contains(m.group(1))) ids.add(m.group(1));
+                } catch (Throwable ignored) {
+                }
+                if (!ids.isEmpty()) break;
+            }
+            runOnUiThread(() -> {
+                if (gen != ligaGen || ligaWeb == null) return;
+                if (ids.isEmpty()) {
+                    ligaFail++;
+                    if (ligaFail >= LIGA.length) {
+                        ligaFail = 0;
+                        ligaTitle.setText("⚽ Video liga belum bisa dimuat, dicoba lagi 5 menit lagi");
+                        h.postDelayed(ligaRetry, 5 * 60 * 1000L);
+                    } else {
+                        ligaCh = (ligaCh + 1) % LIGA.length;
+                        ligaLoadChannel();
+                    }
+                    return;
+                }
+                ligaIds = ids;
+                ligaK = 0;
+                ligaPlay();
+            });
+        }).start();
+    }
+
+    final Runnable ligaRetry = () -> {
+        if (ligaWeb != null) {
+            ligaCh = (ligaCh + 1) % LIGA.length;
+            ligaLoadChannel();
+        }
+    };
+
+    /** Video tidak mulai dalam 45 detik (mis. dibatasi wilayah): lewati. */
+    final Runnable ligaStuck = () -> {
+        if (ligaWeb == null) return;
+        if (ligaBox.getVisibility() != View.VISIBLE || azanBox != null || paused) {
+            h.postDelayed(this.ligaStuck, 45000);
+            return;
+        }
+        ligaSkip++;
+        ligaNext();
+    };
+
+    void ligaPlay() {
+        if (ligaWeb == null || ligaIds.isEmpty()) return;
+        final int gen = ++ligaGen;
+        ligaTitle.setText("⚽ " + LIGA[ligaCh][0] + " " + (ligaK + 1) + "/" + ligaIds.size());
+        ligaWeb.removeJavascriptInterface("LigaBridge");
+        ligaWeb.addJavascriptInterface(new LigaBridge(gen), "LigaBridge");
+        ligaWeb.loadUrl("https://m.youtube.com/watch?v=" + ligaIds.get(ligaK));
+        h.removeCallbacks(ligaStuck);
+        h.postDelayed(ligaStuck, 45000);
+    }
+
+    void ligaNext() {
+        h.removeCallbacks(ligaStuck);
+        if (ligaSkip >= LIGA.length * LIGA_N) { // semua video gagal diputar: istirahat dulu
+            ligaSkip = 0;
+            ligaGen++;
+            ligaWeb.loadUrl("about:blank");
+            ligaTitle.setText("⚽ Video liga belum bisa diputar, dicoba lagi 5 menit lagi");
+            h.postDelayed(ligaRetry, 5 * 60 * 1000L);
+            return;
+        }
+        ligaK++;
+        if (ligaK >= ligaIds.size()) {
+            ligaCh = (ligaCh + 1) % LIGA.length;
+            ligaLoadChannel();
+        } else ligaPlay();
     }
 
     // ------------------------------------------------------------------ keys
