@@ -169,7 +169,11 @@ public class MainActivity extends Activity {
     FrameLayout ligaBox;
     WebView ligaWeb;
     TextView ligaTitle;
-    int ligaCh, ligaK, ligaFail, ligaSkip, ligaGen;
+    int ligaCh, ligaK, ligaFail, ligaSkip, ligaGen, ligaCrash, ligaEmbedFail;
+    /** video ini diputar lewat halaman m.youtube.com karena pemutar embed menolak */
+    boolean ligaWatch;
+    /** jeda sebelum video liga dimulai lagi setelah renderer WebView mati (kehabisan memori) */
+    long ligaHoldUntil;
     List<String> ligaIds = new ArrayList<>();
 
     // ------------------------------------------------------------------ lifecycle
@@ -1152,6 +1156,19 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                // renderer mati (kehabisan memori): WebView ini tidak boleh dipakai lagi, ganti dengan yang baru
+                if (v == gateWeb) {
+                    ViewGroup p = (ViewGroup) v.getParent();
+                    int idx = p != null ? p.indexOfChild(v) : -1;
+                    ViewGroup.LayoutParams lp = v.getLayoutParams();
+                    if (p != null) p.removeView(v);
+                    try { v.destroy(); } catch (Throwable ignored) { }
+                    WebViewClient self = this;
+                    gateWeb = newWeb(true);
+                    gateWeb.setWebViewClient(self);
+                    if (p != null) p.addView(gateWeb, idx, lp);
+                    if (gateShowing) gateWeb.loadUrl(gateBase);
+                }
                 return true;
             }
         });
@@ -1299,16 +1316,29 @@ public class MainActivity extends Activity {
                 return openExternal(r.getUrl());
             }
 
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                // renderer mati (kehabisan memori): ganti pita info dengan WebView baru
+                if (v == info) {
+                    ViewGroup p = (ViewGroup) v.getParent();
+                    int idx = p != null ? p.indexOfChild(v) : -1;
+                    ViewGroup.LayoutParams lp = v.getLayoutParams();
+                    if (p != null) p.removeView(v);
+                    try { v.destroy(); } catch (Throwable ignored) { }
+                    info = buildInfo();
+                    info.setVisibility(infoOn ? View.VISIBLE : View.GONE);
+                    if (!infoOn || paused) info.onPause();
+                    if (p != null) p.addView(info, idx, lp);
+                }
+                return true;
+            }
+
             @SuppressWarnings("deprecation")
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, String url) {
                 return openExternal(Uri.parse(url));
             }
 
-            @Override
-            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
-                return true;
-            }
         });
         try {
             java.io.InputStream in = getAssets().open("info.html");
@@ -1409,7 +1439,13 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
-                h.post(() -> stopAzan());
+                if (v == azanWeb) {
+                    azanWeb = null;
+                    ViewGroup p = (ViewGroup) v.getParent();
+                    if (p != null) p.removeView(v);
+                    try { v.destroy(); } catch (Throwable ignored) { }
+                    stopAzan();
+                }
                 return true;
             }
         });
@@ -1482,6 +1518,19 @@ public class MainActivity extends Activity {
             + "if(!ok&&v.currentTime>1){ok=true;try{LigaBridge.main()}catch(e){}}"
             + "},1000);})();";
 
+    /** Halaman pemutar embed YouTube (IFrame API) untuk satu video. */
+    static final String LIGA_HTML = "<!DOCTYPE html><html><head><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            + "<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p{position:fixed;inset:0;width:100%;height:100%}</style></head>"
+            + "<body><div id=\"p\"></div><script>var pl,play=true,mute=true;"
+            + "function ap(){if(!pl||!pl.getPlayerState)return;try{if(mute)pl.mute();else{pl.unMute();pl.setVolume(100)}"
+            + "var s=pl.getPlayerState();if(!play){if(s==1||s==3)pl.pauseVideo()}else if(s==2||s==5||s==-1)pl.playVideo()}catch(e){}}"
+            + "window.__set=function(p,m){play=p;mute=m;ap()};"
+            + "function onYouTubeIframeAPIReady(){pl=new YT.Player('p',{width:'100%',height:'100%',videoId:'__VID__',"
+            + "playerVars:{autoplay:1,mute:1,controls:0,rel:0,playsinline:1,modestbranding:1,iv_load_policy:3,fs:0},"
+            + "events:{onReady:function(){ap()},onStateChange:function(e){if(e.data==1){try{LigaBridge.main()}catch(x){}}"
+            + "if(e.data==0){try{LigaBridge.selesai()}catch(x){}}},onError:function(e){try{LigaBridge.gagal(e.data)}catch(x){}}}})}"
+            + "setInterval(ap,1000);</script><script src=\"https://www.youtube.com/iframe_api\"></script></body></html>";
+
     class LigaBridge {
         final int gen;
 
@@ -1495,6 +1544,7 @@ public class MainActivity extends Activity {
                 if (gen != ligaGen) return;
                 ligaFail = 0;
                 ligaSkip = 0;
+                if (!ligaWatch) ligaEmbedFail = 0;
                 h.removeCallbacks(ligaStuck);
             });
         }
@@ -1503,6 +1553,22 @@ public class MainActivity extends Activity {
         public void selesai() {
             runOnUiThread(() -> {
                 if (gen == ligaGen) ligaNext();
+            });
+        }
+
+        /** Pemutar embed menolak video ini: coba sekali lewat halaman m.youtube.com, kalau tetap gagal dilewati. */
+        @JavascriptInterface
+        public void gagal(final int code) {
+            runOnUiThread(() -> {
+                if (gen != ligaGen) return;
+                if (!ligaWatch) {
+                    ligaEmbedFail++;
+                    ligaWatch = true;
+                    ligaPlay();
+                } else {
+                    ligaSkip++;
+                    ligaNext();
+                }
             });
         }
     }
@@ -1564,7 +1630,7 @@ public class MainActivity extends Activity {
         boolean show = act && focused == null;
         ligaBox.setVisibility(show ? View.VISIBLE : View.GONE);
         if (!show && azanBox != null && azanBox.getParent() == ligaBox) stopAzan();
-        if (act && ligaWeb == null) ligaStart();
+        if (act && ligaWeb == null && System.currentTimeMillis() >= ligaHoldUntil) ligaStart();
         else if (!act && ligaWeb != null) ligaStop();
         ligaApply();
     }
@@ -1573,7 +1639,8 @@ public class MainActivity extends Activity {
     void ligaApply() {
         if (ligaWeb == null) return;
         boolean play = ligaBox.getVisibility() == View.VISIBLE && azanBox == null && !paused;
-        ligaWeb.evaluateJavascript("window.__lgPlay=" + play + ";window.__lgMute=" + !ligaSound + ";", null);
+        ligaWeb.evaluateJavascript("window.__lgPlay=" + play + ";window.__lgMute=" + !ligaSound
+                + ";if(window.__set)window.__set(" + play + "," + !ligaSound + ");", null);
     }
 
     @SuppressLint("AddJavascriptInterface")
@@ -1594,16 +1661,33 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView v, String url) {
                 ligaApply();
-                v.evaluateJavascript(JS_FIT, null);
-                v.evaluateJavascript(JS_LIGA, null);
+                if (url != null && url.contains("youtube.com/watch")) {
+                    v.evaluateJavascript(JS_FIT, null);
+                    v.evaluateJavascript(JS_LIGA, null);
+                }
             }
 
             @Override
             public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
-                h.post(() -> {
-                    ligaStop();
-                    ligaSync();
-                });
+                // renderer mati (biasanya kehabisan memori): buang WebView ini SEKARANG juga (jangan dipakai lagi),
+                // tunggu sebentar sebelum memutar lagi; setelah 3 kali, video liga dihentikan sampai aplikasi dibuka ulang
+                if (v != ligaWeb) return true;
+                ligaGen++;
+                h.removeCallbacks(ligaStuck);
+                h.removeCallbacks(ligaRetry);
+                ligaWeb = null;
+                ViewGroup p = (ViewGroup) v.getParent();
+                if (p != null) p.removeView(v);
+                try { v.destroy(); } catch (Throwable ignored) { }
+                ligaCrash++;
+                if (ligaCrash >= 3) {
+                    ligaHoldUntil = Long.MAX_VALUE;
+                    ligaTitle.setText("⚽ Video liga dihentikan: memori perangkat tidak cukup");
+                } else {
+                    ligaHoldUntil = System.currentTimeMillis() + 20000;
+                    ligaTitle.setText("⚽ Memuat ulang video liga…");
+                    h.postDelayed(() -> ligaSync(), 21000);
+                }
                 return true;
             }
         });
@@ -1633,6 +1717,7 @@ public class MainActivity extends Activity {
         final String[] ch = LIGA[ligaCh];
         ligaIds = new ArrayList<>();
         ligaK = 0;
+        ligaWatch = false;
         ligaTitle.setText("⚽ " + ch[0] + " · memuat…");
         new Thread(() -> {
             final List<String> ids = new ArrayList<>();
@@ -1692,13 +1777,19 @@ public class MainActivity extends Activity {
         ligaTitle.setText("⚽ " + LIGA[ligaCh][0] + " " + (ligaK + 1) + "/" + ligaIds.size());
         ligaWeb.removeJavascriptInterface("LigaBridge");
         ligaWeb.addJavascriptInterface(new LigaBridge(gen), "LigaBridge");
-        ligaWeb.loadUrl("https://m.youtube.com/watch?v=" + ligaIds.get(ligaK));
+        String vid = ligaIds.get(ligaK);
+        // pemutar embed jauh lebih ringan (memori) daripada halaman m.youtube.com; halaman itu hanya cadangan
+        if (ligaEmbedFail >= 3) ligaWatch = true;
+        if (ligaWatch) ligaWeb.loadUrl("https://m.youtube.com/watch?v=" + vid);
+        else ligaWeb.loadDataWithBaseURL(INFO_BASE + "liga.html", LIGA_HTML.replace("__VID__", vid), "text/html", "UTF-8", null);
         h.removeCallbacks(ligaStuck);
         h.postDelayed(ligaStuck, 45000);
     }
 
     void ligaNext() {
         h.removeCallbacks(ligaStuck);
+        if (ligaWeb == null) return;
+        ligaWatch = false;
         if (ligaSkip >= LIGA.length * LIGA_N) { // semua video gagal diputar: istirahat dulu
             ligaSkip = 0;
             ligaGen++;
