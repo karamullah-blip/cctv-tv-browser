@@ -142,6 +142,7 @@ public class MainActivity extends Activity {
     Tile focused;
 
     FrameLayout gate;
+    CursorLayout gateCursor;
     WebView gateWeb;
     TextView gateInfo;
     boolean gateShowing;
@@ -1125,7 +1126,7 @@ public class MainActivity extends Activity {
         col.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
         TextView hint = new TextView(this);
-        hint.setText("Bila muncul kotak \"Verify you are human\", ketuk kotaknya sekali. Setelah lolos, semua kamera tampil otomatis dan tidak perlu verifikasi lagi selama cookie masih berlaku.");
+        hint.setText("Bila muncul kotak \"Verify you are human\", ketuk kotaknya sekali (di TV/box: tekan tombol panah remote untuk memunculkan kursor, arahkan ke kotak, lalu tekan OK). Setelah lolos, semua kamera tampil otomatis dan tidak perlu verifikasi lagi selama cookie masih berlaku.");
         hint.setTextColor(0xFF90A4AE);
         hint.setTextSize(12);
         hint.setPadding(dp(10), dp(6), dp(10), dp(6));
@@ -1167,12 +1168,28 @@ public class MainActivity extends Activity {
                     gateWeb = newWeb(true);
                     gateWeb.setWebViewClient(self);
                     if (p != null) p.addView(gateWeb, idx, lp);
+                    if (gateCursor != null) gateCursor.setTarget(gateWeb);
                     if (gateShowing) gateWeb.loadUrl(gateBase);
                 }
                 return true;
             }
         });
-        col.addView(gateWeb, new LinearLayout.LayoutParams(-1, 0, 1f));
+        // Remote TV: panah menggerakkan kursor, OK = ketuk (untuk kotak centang Cloudflare)
+        gateCursor = new CursorLayout(this);
+        gateCursor.addView(gateWeb, new FrameLayout.LayoutParams(-1, -1));
+        gateCursor.setTarget(gateWeb);
+        gateCursor.setListener(new CursorLayout.Listener() {
+            @Override
+            public void onLongPressOk() {
+                gateCursor.click();
+            }
+
+            @Override
+            public void onCursorShown() {
+                gateInfo.setText("Remote: tombol panah menggerakkan kursor, OK untuk mengklik kotak centang.");
+            }
+        });
+        col.addView(gateCursor, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         root.addView(gate, new FrameLayout.LayoutParams(-1, -1));
     }
